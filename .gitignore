@@ -23,3 +23,4 @@ Makefile
 # Прочее
 .DS_Store
 *.swp
+arch/

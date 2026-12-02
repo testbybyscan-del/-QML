@@ -8,6 +8,21 @@ Rectangle {
     height: 42
     radius: 7
     color: mouse.containsMouse ? "#0369a1" : "#334155"
+
+    // --- новое: чтобы элемент ловил клавиатуру ---
+    focus: true
+    activeFocusOnTab: true
+
+    // --- новое: клик по Пробелу или Enter ---
+    Keys.onPressed: (event) => {
+        if (event.key === Qt.Key_Space
+                || event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
+            root.clicked()
+            event.accepted = true
+        }
+    }
+
     Text {
         anchors { fill: parent; margins: 8 }
         text: root.text
@@ -17,11 +32,14 @@ Rectangle {
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
     }
+
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
+        // onClicked убран — клик мышью больше НЕ вызывает root.clicked()
+        // MouseArea осталась только для подсветки при наведении
+        onPressed: root.forceActiveFocus()  // клик мышью возвращает фокус
     }
 }
