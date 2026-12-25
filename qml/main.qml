@@ -56,9 +56,6 @@ Window {
     Levels.Level2 { id: level2 }
     Levels.Level3 { id: level3 }
     Levels.Level4 { id: level4 }
-    Levels.Level5 { id: level5 }
-    Levels.Level6 { id: level6 }
-    Levels.Level7 { id: level7 }
 
 
     Loader {
@@ -580,8 +577,10 @@ Window {
         }
 
         Component.onCompleted: {
+            // После четвёртого авторского уровня правый выход запускает
+            // генерацию нового пейзажа со сложностью 1, 2, 3 и так далее.
             gameEngine.initializeLevels([
-                level1.rows, level2.rows, level3.rows, level4.rows, level5.rows, level6.rows, level7.rows
+                level1.rows, level2.rows, level3.rows, level4.rows
             ])
             forceActiveFocus()
         }

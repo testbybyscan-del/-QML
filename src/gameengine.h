@@ -226,6 +226,10 @@ private:
 
     QVector<QString> m_grid; // каждый QString — строка уровня
     QVector<QVector<QString>> m_levels;
+    // Сложность хранится отдельно для каждой позиции уровня. Авторские
+    // карты не требуют генератора; у сгенерированных сложность равна
+    // номеру созданного пейзажа: 1, 2, 3 …
+    QVector<int> m_levelDifficulties;
     QVector<LevelSnapshot> m_levelSnapshots;
 
     bool m_paused = false;

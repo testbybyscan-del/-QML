@@ -101,6 +101,8 @@ void GameEngine::initializeLevels(const QVariantList &authoredLevels)
     // Ручные QML-карты передаются первыми. Сгенерированные уровни затем
     // добавляются в этот же список и используют общую загрузку и снимки.
     m_levels = levels;
+    m_levelDifficulties.clear();
+    m_levelDifficulties.resize(levels.size());
     m_authoredLevelCount = levels.size();
     if (m_hasKey) {
         m_hasKey = false;
@@ -132,20 +134,27 @@ bool GameEngine::startAtLevel(int level)
     // Сначала готовим весь маршрут, чтобы отказ генерации не затронул
     // текущую сессию. Авторские карты всегда имеют приоритет.
     auto levels = m_levels;
+    auto difficulties = m_levelDifficulties;
     levels.resize(m_authoredLevelCount);
+    difficulties.resize(m_authoredLevelCount);
     int seed = 0;
     while (levels.size() < level) {
         QString error;
+        // Сгенерированные уровни образуют собственную строгую шкалу:
+        // первая созданная карта имеет сложность 1, каждая следующая — на 1 выше.
+        const int difficulty = difficulties.size() - m_authoredLevelCount + 1;
         const auto generated = LandscapeGenerator::generate(
-                static_cast<quint32>(++seed), &error);
+                static_cast<quint32>(++seed), difficulty, &error);
         if (generated.isEmpty()) {
             qWarning() << "Landscape generation failed:" << error;
             return false;
         }
         levels.append(generated);
+        difficulties.append(difficulty);
     }
 
     m_levels = levels;
+    m_levelDifficulties = difficulties;
     m_levelSnapshots.clear();
     m_levelSnapshots.resize(m_levels.size());
     m_currentLevel = level;
@@ -330,8 +339,14 @@ void GameEngine::generateNextLandscape()
     const int nextSeed = m_landscapeSeed + 1;
     m_landscapeSeed = nextSeed;
     QString error;
+    // При каждом переходе в правый выход создаётся новый созданный уровень.
+    // Его сложность определяется числом уже созданных сгенерированных карт,
+    // а не номером seed; возврат на сохранённую карту ничего не пересоздаёт.
+    const int generatedCount = m_levels.size() - m_authoredLevelCount;
+    const int difficulty = qBound(LandscapeGenerator::kMinDifficulty,
+                                  generatedCount + 1, LandscapeGenerator::kMaxDifficulty);
     const QVector<QString> generated = LandscapeGenerator::generate(
-            static_cast<quint32>(nextSeed), &error);
+            static_cast<quint32>(nextSeed), difficulty, &error);
     if (generated.isEmpty()) {
         // Если правила генератора не смогли собрать корректную карту,
         // текущий уровень и позиция игрока остаются без изменений.
@@ -347,6 +362,7 @@ void GameEngine::generateNextLandscape()
     // Каждый выход создаёт следующий уровень, не затирая предыдущий.
     // Благодаря снимкам игрок может вернуться через левый портал.
     m_levels.append(generated);
+    m_levelDifficulties.append(difficulty);
     m_levelSnapshots.append(LevelSnapshot{});
     m_currentLevel = m_levels.size();
     m_playerState = "idle";

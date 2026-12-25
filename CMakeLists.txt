@@ -25,6 +25,8 @@ add_executable(boulderdash
     src/gameengine.h
     src/landscapegenerator.cpp
     src/landscapegenerator.h
+    src/levelphysics.cpp
+    src/levelphysics.h
     ${QML_RESOURCES}
 )
 
@@ -45,6 +47,8 @@ if(BUILD_TESTING)
         src/gameengine.h
         src/landscapegenerator.cpp
         src/landscapegenerator.h
+        src/levelphysics.cpp
+        src/levelphysics.h
         ${QML_RESOURCES}
     )
 
@@ -66,6 +70,8 @@ if(BUILD_TESTING)
         src/gameengine.h
         src/landscapegenerator.cpp
         src/landscapegenerator.h
+        src/levelphysics.cpp
+        src/levelphysics.h
         ${QML_RESOURCES}
     )
     target_link_libraries(test_tilelibrary PRIVATE

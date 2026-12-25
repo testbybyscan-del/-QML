@@ -1,4 +1,5 @@
 #include "landscapegenerator.h"
+#include "levelphysics.h"
 
 #include <QPoint>
 #include <QQueue>
@@ -9,6 +10,45 @@ namespace {
 
 constexpr int kColumns = 20;
 constexpr int kRows = 13;
+
+// Профиль сложности задаёт точные цели построителя. Соседние значения
+// сложности отличаются ровно одним параметром, поэтому карта более высокой
+// сложности всегда содержит больше препятствий или обязательных объектов.
+// Это не даёт случайному разбросу сделать следующий уровень легче.
+struct DifficultyProfile
+{
+    int totalBricks;
+    int prizes;
+    int crystals;
+    int tallCrystalColumns;
+    int lowerPartitions;
+};
+
+DifficultyProfile profileForDifficulty(int difficulty)
+{
+    const int progress = difficulty - LandscapeGenerator::kMinDifficulty;
+
+    // Сначала растёт плотность кирпичной геометрии (50 → 88 внутренних
+    // кирпичей), затем число высоких колонн Кристаллов (3 → 5), обязательных
+    // Призов (5 → 9), общее число Кристаллов (20 → 22) и нижних перегородок
+    // (2 → 5). На каждом шаге меняется только один параметр; это делает
+    // нарастание сложности строгим и проверяемым.
+    //
+    // Высокие колонны растут раньше дополнительных Призов и Кристаллов:
+    // они собирают Кристаллы в устойчивые вертикальные группы, оставляя
+    // достаточно места для точного добора кирпичей на поздних сложностях.
+    const int bricks = 50 + qMin(progress, 38);
+    const int afterBricks = qMax(0, progress - 38);
+    const int crystalColumns = 3 + qMin(afterBricks, 2);
+    const int afterColumns = qMax(0, afterBricks - 2);
+    const int prizes = 5 + qMin(afterColumns, 4);
+    const int afterPrizes = qMax(0, afterColumns - 4);
+    const int crystals = 20 + qMin(afterPrizes, 2);
+    const int afterCrystals = qMax(0, afterPrizes - 2);
+    const int lowerPartitions = 2 + qMin(afterCrystals, 3);
+
+    return {bricks, prizes, crystals, crystalColumns, lowerPartitions};
+}
 
 // Небольшой генератор псевдослучайных чисел с явно заданным состоянием.
 // В отличие от глобального генератора Qt он не зависит от случайных вызовов
@@ -270,7 +310,8 @@ QVector<QString> createCandidate(quint32 seed)
     return map;
 }
 
-bool validateCandidate(const QVector<QString> &map, QString *reason)
+bool validateCandidate(const QVector<QString> &map, const DifficultyProfile &profile,
+                       QString *reason)
 {
     const auto fail = [reason](const QString &message) {
         if (reason)
@@ -340,10 +381,12 @@ bool validateCandidate(const QVector<QString> &map, QString *reason)
 
     if (playerCount != 1)
         return fail(QStringLiteral("на карте должна быть ровно одна стартовая позиция"));
-    if (prizeCount < 1)
-        return fail(QStringLiteral("на карте нет обязательных Призов"));
-    if (crystalCount != 20)
-        return fail(QStringLiteral("на карте должно быть ровно 20 Кристаллов"));
+    if (prizeCount != profile.prizes)
+        return fail(QStringLiteral("число обязательных Призов должно быть равно %1")
+                    .arg(profile.prizes));
+    if (crystalCount != profile.crystals)
+        return fail(QStringLiteral("число Кристаллов должно быть равно %1")
+                    .arg(profile.crystals));
     if (superPrizeCount > 1)
         return fail(QStringLiteral("на карте больше одного Суперприза"));
     if (exitCount < 1)
@@ -412,6 +455,93 @@ bool validateCandidate(const QVector<QString> &map, QString *reason)
     return true;
 }
 
+int countTile(const QVector<QString> &map, QChar tile)
+{
+    int count = 0;
+    for (int row = 1; row < kRows - 1; ++row)
+        for (int col = 1; col < kColumns - 1; ++col)
+            count += map[row][col] == tile;
+    return count;
+}
+
+bool addExtraPrizes(QVector<QString> &map, quint32 seed,
+                    const DifficultyProfile &profile, QString *reason)
+{
+    SeededRandom random(seed ^ 0x85EBCA6Bu);
+    while (countTile(map, QLatin1Char('$')) < profile.prizes) {
+        const int currentPrizes = countTile(map, QLatin1Char('$'));
+        const int currentCrystals = countTile(map, QLatin1Char('C'));
+        DifficultyProfile working = profile;
+        working.prizes = currentPrizes + 1;
+        working.crystals = currentCrystals;
+
+        QVector<QPoint> candidates;
+        for (int row : {1, 3, 5, 7})
+            for (int col = 2; col <= 17; ++col)
+                if (map[row][col] == QLatin1Char('.')
+                        && map[row + 1][col] == QLatin1Char('#'))
+                    candidates.append(QPoint(col, row));
+        for (int index = candidates.size() - 1; index > 0; --index)
+            candidates.swapItemsAt(index, random.bounded(index + 1));
+
+        bool added = false;
+        for (const QPoint &cell : candidates) {
+            auto candidate = map;
+            candidate[cell.y()][cell.x()] = QLatin1Char('$');
+            if (validateCandidate(candidate, working, nullptr)) {
+                map = candidate;
+                added = true;
+                break;
+            }
+        }
+        if (!added) {
+            if (reason)
+                *reason = QStringLiteral("не удалось безопасно добавить обязательный Приз");
+            return false;
+        }
+    }
+    return true;
+}
+
+bool addExtraCrystals(QVector<QString> &map, quint32 seed,
+                      const DifficultyProfile &profile, QString *reason)
+{
+    SeededRandom random(seed ^ 0x27D4EB2Fu);
+    while (countTile(map, QLatin1Char('C')) < profile.crystals) {
+        const int currentPrizes = countTile(map, QLatin1Char('$'));
+        const int currentCrystals = countTile(map, QLatin1Char('C'));
+        DifficultyProfile working = profile;
+        working.prizes = currentPrizes;
+        working.crystals = currentCrystals + 1;
+
+        QVector<QPoint> candidates;
+        for (int row : {1, 3, 5, 7})
+            for (int col = 2; col <= 17; ++col)
+                if (map[row][col] == QLatin1Char('.')
+                        && map[row + 1][col] == QLatin1Char('#'))
+                    candidates.append(QPoint(col, row));
+        for (int index = candidates.size() - 1; index > 0; --index)
+            candidates.swapItemsAt(index, random.bounded(index + 1));
+
+        bool added = false;
+        for (const QPoint &cell : candidates) {
+            auto candidate = map;
+            candidate[cell.y()][cell.x()] = QLatin1Char('C');
+            if (validateCandidate(candidate, working, nullptr)) {
+                map = candidate;
+                added = true;
+                break;
+            }
+        }
+        if (!added) {
+            if (reason)
+                *reason = QStringLiteral("не удалось безопасно добавить Кристалл");
+            return false;
+        }
+    }
+    return true;
+}
+
 int crystalColumnCount(const QVector<QString> &map)
 {
     int count = 0;
@@ -429,83 +559,124 @@ int crystalColumnCount(const QVector<QString> &map)
     return count;
 }
 
-bool addCrystalColumns(QVector<QString> &map, quint32 seed, QString *reason)
+bool addCrystalColumns(QVector<QString> &map, quint32 seed,
+                       const DifficultyProfile &profile, QString *reason)
 {
     SeededRandom random(seed ^ 0xC2B2AE35u);
-    QVector<QPoint> bases;
-    for (int row : {3, 5, 7})
-        for (int col = 2; col <= 17; ++col)
-            if (map[row][col] == QLatin1Char('C'))
-                bases.append(QPoint(col, row));
-    for (int index = bases.size() - 1; index > 0; --index)
-        bases.swapItemsAt(index, random.bounded(index + 1));
 
-    QVector<int> usedColumns;
-    for (const QPoint &base : bases) {
-        const int row = base.y();
-        const int col = base.x();
-        bool separate = true;
-        for (int used : usedColumns)
-            if (qAbs(used - col) < 3)
-                separate = false;
-        if (!separate || map[row][col] != QLatin1Char('C')
-                || map[row - 1][col] != QLatin1Char('#')
-                || (map[row - 2][col] != QLatin1Char('.')
-                    && map[row - 2][col] != QLatin1Char('C')))
-            continue;
-
-        // Средний ярус закрыт с боков: верхние C не скатываются до того,
-        // как игрок сдвинет основание. После сдвига два верхних C падают
-        // в освобождённую клетку как настоящая вертикальная цепочка.
-        if ((map[row - 1][col - 1] != QLatin1Char('.')
-                && map[row - 1][col - 1] != QLatin1Char('#'))
-                || (map[row - 1][col + 1] != QLatin1Char('.')
-                    && map[row - 1][col + 1] != QLatin1Char('#')))
-            continue;
-        const int required = map[row - 2][col] == QLatin1Char('C') ? 1 : 2;
-        QVector<QPoint> donors;
-        for (int donorRow = 1; donorRow < kRows - 1; ++donorRow) {
-            for (int donorCol = 1; donorCol < kColumns - 1; ++donorCol) {
-                if (map[donorRow][donorCol] != QLatin1Char('C')
-                        || map[donorRow - 1][donorCol] == QLatin1Char('C')
-                        || map[donorRow + 1][donorCol] == QLatin1Char('C')
-                        || (donorCol == col && donorRow >= row - 2 && donorRow <= row))
+    while (crystalColumnCount(map) < profile.tallCrystalColumns) {
+        QVector<QPoint> bases;
+        for (int row : {3, 5, 7}) {
+            for (int col = 2; col <= 17; ++col) {
+                const QChar baseTile = map[row][col];
+                const QChar middleTile = map[row - 1][col];
+                const QChar topTile = map[row - 2][col];
+                if ((baseTile != QLatin1Char('.') && baseTile != QLatin1Char('C'))
+                        || map[row + 1][col] != QLatin1Char('#')
+                        || middleTile != QLatin1Char('#')
+                        || (topTile != QLatin1Char('.') && topTile != QLatin1Char('C')))
                     continue;
-                donors.append(QPoint(donorCol, donorRow));
+                if ((map[row - 1][col - 1] != QLatin1Char('.')
+                        && map[row - 1][col - 1] != QLatin1Char('#'))
+                        || (map[row - 1][col + 1] != QLatin1Char('.')
+                            && map[row - 1][col + 1] != QLatin1Char('#')))
+                    continue;
+                // Не продолжаем уже существующую вертикальную цепочку:
+                // каждая новая колонна должна быть отдельной высотой 3.
+                bool joinsColumn = false;
+                for (int checkRow = row - 2; checkRow <= row; ++checkRow) {
+                    if (map[checkRow][col] == QLatin1Char('C')
+                            && ((checkRow > 1 && map[checkRow - 1][col] == QLatin1Char('C'))
+                                || (checkRow + 1 < kRows
+                                    && map[checkRow + 1][col] == QLatin1Char('C'))))
+                        joinsColumn = true;
+                }
+                if (!joinsColumn)
+                    bases.append(QPoint(col, row));
             }
         }
-        for (int index = donors.size() - 1; index > 0; --index)
-            donors.swapItemsAt(index, random.bounded(index + 1));
-        // Разные доноры открывают разные подходы к соседним полкам.
-        // Перебор ограничен четырьмя вариантами на основание.
-        for (int attempt = 0; attempt < 4 && donors.size() >= required; ++attempt) {
-            auto candidate = map;
-            for (int index = 0; index < required; ++index) {
-                const QPoint donor = donors[(attempt * required + index) % donors.size()];
-                candidate[donor.y()][donor.x()] = QLatin1Char('.');
-            }
-            candidate[row - 2][col] = QLatin1Char('C');
-            candidate[row - 1][col] = QLatin1Char('C');
-            candidate[row - 1][col - 1] = QLatin1Char('#');
-            candidate[row - 1][col + 1] = QLatin1Char('#');
-            if (!validateCandidate(candidate, nullptr))
+        for (int index = bases.size() - 1; index > 0; --index)
+            bases.swapItemsAt(index, random.bounded(index + 1));
+
+        bool built = false;
+        for (const QPoint &base : bases) {
+            const int row = base.y();
+            const int col = base.x();
+            const int targetRows[] = {row - 2, row - 1, row};
+            int addedCrystals = 0;
+            for (int targetRow : targetRows)
+                addedCrystals += map[targetRow][col] != QLatin1Char('C');
+            if (addedCrystals == 0)
                 continue;
-            map = candidate;
-            usedColumns.append(col);
-            break;
+
+            // Для сохранения общего числа Кристаллов освобождаем столько
+            // же одиночных Кристаллов вне строящейся колонны.
+            QVector<QPoint> donors;
+            for (int donorRow = 1; donorRow < kRows - 1; ++donorRow) {
+                for (int donorCol = 1; donorCol < kColumns - 1; ++donorCol) {
+                    if (map[donorRow][donorCol] != QLatin1Char('C')
+                            || map[donorRow - 1][donorCol] == QLatin1Char('C')
+                            || map[donorRow + 1][donorCol] == QLatin1Char('C')
+                            || (donorCol == col && donorRow >= row - 2
+                                && donorRow <= row))
+                        continue;
+                    donors.append(QPoint(donorCol, donorRow));
+                }
+            }
+            if (donors.size() < addedCrystals)
+                continue;
+            for (int index = donors.size() - 1; index > 0; --index)
+                donors.swapItemsAt(index, random.bounded(index + 1));
+
+            // Разные доноры открывают разные подходы к соседним полкам.
+            // Основная причина отказа — геометрия позиции, поэтому на неё
+            // достаточно двух вариантов доноров.
+            for (int attempt = 0; attempt < 2; ++attempt) {
+                auto candidate = map;
+                for (int index = 0; index < addedCrystals; ++index) {
+                    const QPoint donor = donors[(attempt * addedCrystals + index)
+                                                % donors.size()];
+                    candidate[donor.y()][donor.x()] = QLatin1Char('.');
+                }
+                candidate[row - 2][col] = QLatin1Char('C');
+                candidate[row - 1][col] = QLatin1Char('C');
+                candidate[row][col] = QLatin1Char('C');
+                candidate[row - 1][col - 1] = QLatin1Char('#');
+                candidate[row - 1][col + 1] = QLatin1Char('#');
+                if (!validateCandidate(candidate, profile, nullptr))
+                    continue;
+                map = candidate;
+                built = true;
+                break;
+            }
+            if (built)
+                break;
         }
-        if (crystalColumnCount(map) >= 3)
-            return true;
+        if (!built)
+            break;
     }
+    if (crystalColumnCount(map) >= profile.tallCrystalColumns)
+        return true;
     if (reason)
-        *reason = QStringLiteral("не удалось построить три доступные колонны Кристаллов");
+        *reason = QStringLiteral("не удалось построить нужное число высоких колонн Кристаллов (%1)")
+                .arg(profile.tallCrystalColumns);
     return false;
 }
 
-bool addTerrainPartitions(QVector<QString> &map, quint32 seed, QString *reason)
+bool addTerrainPartitions(QVector<QString> &map, quint32 seed,
+                          const DifficultyProfile &profile, QString *reason)
 {
     SeededRandom random(seed ^ 0xA511E9B3u);
-    const int targetBricks = 18 + random.bounded(7);
+    int currentBricks = 0;
+    for (int row = 1; row < kRows - 1; ++row)
+        for (int col = 1; col < kColumns - 1; ++col)
+            currentBricks += map[row][col] == QLatin1Char('#');
+    if (currentBricks > profile.totalBricks) {
+        if (reason)
+            *reason = QStringLiteral("базовая карта уже плотнее цели сложности");
+        return false;
+    }
+    const int targetBricks = profile.totalBricks - currentBricks;
     int addedBricks = 0;
 
     // Нижняя стартовая строка остаётся свободной для порталов и кармана.
@@ -534,7 +705,7 @@ bool addTerrainPartitions(QVector<QString> &map, quint32 seed, QString *reason)
             candidate[cell.y()][cell.x()] = QLatin1Char('#');
         // Проверяем целую перегородку, а не отдельные декоративные клетки:
         // должны остаться Призы, выходы и хотя бы одна сторона толкания C.
-        if (!validateCandidate(candidate, nullptr))
+        if (!validateCandidate(candidate, profile, nullptr))
             return false;
         map = candidate;
         addedBricks += emptyCells.size();
@@ -557,14 +728,15 @@ bool addTerrainPartitions(QVector<QString> &map, quint32 seed, QString *reason)
         lowerColumns.swapItemsAt(index, random.bounded(index + 1));
     int lowerPartitions = 1;
     for (int col : lowerColumns) {
+        if (lowerPartitions >= profile.lowerPartitions)
+            break;
         if (tryPartition({QPoint(col, 9), QPoint(col, 10)}))
             ++lowerPartitions;
-        if (lowerPartitions == 3)
-            break;
     }
-    if (lowerPartitions < 2) {
+    if (lowerPartitions < profile.lowerPartitions) {
         if (reason)
-            *reason = QStringLiteral("не удалось построить нижние перегородки");
+            *reason = QStringLiteral("не удалось построить нижние перегородки: %1 из %2")
+                    .arg(lowerPartitions).arg(profile.lowerPartitions);
         return false;
     }
 
@@ -622,9 +794,10 @@ bool addTerrainPartitions(QVector<QString> &map, quint32 seed, QString *reason)
         if (addedBricks == targetBricks)
             break;
     }
-    if (addedBricks < 12) {
+    if (addedBricks != targetBricks) {
         if (reason)
-            *reason = QStringLiteral("недостаточно безопасных дополнительных перегородок");
+            *reason = QStringLiteral("не удалось разместить целевое число кирпичей: %1 из %2")
+                    .arg(addedBricks).arg(targetBricks);
         return false;
     }
     return true;
@@ -634,21 +807,49 @@ bool addTerrainPartitions(QVector<QString> &map, quint32 seed, QString *reason)
 
 QVector<QString> LandscapeGenerator::generate(quint32 seed, QString *error)
 {
-    // Каждая попытка остаётся воспроизводимой: номер попытки однозначно
-    // меняет seed. Это пригодится, если будущие правила добавят больше
-    // случайных препятствий и часть карт начнёт отклоняться проверкой.
+    return generate(seed, kMinDifficulty, error);
+}
+
+QVector<QString> LandscapeGenerator::generate(quint32 seed, int difficulty, QString *error)
+{
+    if (difficulty < kMinDifficulty || difficulty > kMaxDifficulty) {
+        if (error)
+            *error = QStringLiteral("сложность должна быть от %1 до %2")
+                    .arg(kMinDifficulty).arg(kMaxDifficulty);
+        return {};
+    }
+    const DifficultyProfile profile = profileForDifficulty(difficulty);
+
+    // Каждая попытка получает собственный seed. Разные attemptSeed создают
+    // разные стартовые геометрии; одинаковые seed и difficulty по-прежнему
+    // дают одну и ту же последовательность попыток и один результат.
+    // Для каждой сложности создаётся 32 различных стартовых геометрии.
+    // Это важно для редкой неудачной комбинацииseed и поздней сложности:
+    // фиксированного seed может не хватить, чтобы перебрать достаточное
+    // число геометрических вариантов.
     for (quint32 attempt = 0; attempt < 32; ++attempt) {
-        const quint32 attemptSeed = seed + attempt * 0x9E3779B9u;
+        const quint32 attemptSeed = seed + attempt * 0x9E3779B9u
+                + quint32(difficulty) * 0x85EBCA6Bu;
         QVector<QString> candidate = createCandidate(attemptSeed);
         QString reason;
-        if (validateCandidate(candidate, &reason)
-                && addCrystalColumns(candidate, attemptSeed, &reason)
-                && addTerrainPartitions(candidate, attemptSeed, &reason)
-                && crystalColumnCount(candidate) >= 3) {
+        DifficultyProfile baseProfile = profile;
+        baseProfile.prizes = 5;
+        baseProfile.crystals = 20;
+        if (validateCandidate(candidate, baseProfile, &reason)
+                && addCrystalColumns(candidate, attemptSeed, baseProfile, &reason)
+                && addExtraPrizes(candidate, attemptSeed, profile, &reason)
+                && addExtraCrystals(candidate, attemptSeed, profile, &reason)
+                && addTerrainPartitions(candidate, attemptSeed, profile, &reason)
+                && crystalColumnCount(candidate) == profile.tallCrystalColumns
+                && validateCandidate(candidate, profile, &reason)
+                && LevelPhysics::verifyCrystalColumnsPushable(candidate, &reason)
+                && LevelPhysics::findCompletionPlan(candidate, nullptr, &reason)) {
             if (error)
                 error->clear();
             return candidate;
         }
+        if (qEnvironmentVariableIsSet("QMLGEN_DEBUG"))
+            qWarning("attempt %u failed: %s", attempt, qPrintable(reason));
         if (error)
             *error = reason;
     }

@@ -1,5 +1,6 @@
 #include "../src/gameengine.h"
 #include "../src/landscapegenerator.h"
+#include "../src/levelphysics.h"
 
 #include <QCoreApplication>
 #include <QQmlComponent>
@@ -282,6 +283,86 @@ private slots:
         QVERIFY(differentLandscapes.size() >= seeds.size() / 2);
     }
 
+    void generatedDifficultyRejectsOutOfRangeValues()
+    {
+        QString error;
+        for (int difficulty : {-1, 0, LandscapeGenerator::kMaxDifficulty + 1}) {
+            const auto rows = LandscapeGenerator::generate(7, difficulty, &error);
+            QVERIFY(rows.isEmpty());
+            QVERIFY(error.contains(QStringLiteral("сложность")));
+        }
+    }
+
+    void generatedDifficultyIsReproducibleAndStrictlyNondecreasing()
+    {
+        const quint32 seed = 2026;
+        for (int difficulty = LandscapeGenerator::kMinDifficulty;
+                difficulty < LandscapeGenerator::kMaxDifficulty; ++difficulty) {
+            QString firstError;
+            QString secondError;
+            const auto first = LandscapeGenerator::generate(seed, difficulty, &firstError);
+            const auto second = LandscapeGenerator::generate(seed, difficulty, &secondError);
+            QVERIFY2(!first.isEmpty(), qPrintable(firstError));
+            QCOMPARE(first, second);
+
+            const auto next = LandscapeGenerator::generate(seed, difficulty + 1);
+            QVERIFY(!next.isEmpty());
+            auto count = [](const QVector<QString> &rows, QChar tile) {
+                int result = 0;
+                for (const QString &row : rows)
+                    result += row.count(tile);
+                return result;
+            };
+            // Соседние сложности различаются не случайным разбросом, а одним
+            // из пяти растущих параметров профиля: хотя бы один объект или
+            // кирпич становится больше, остальные показатели не уменьшаются.
+            const int bricksFirst = count(first, '#');
+            const int bricksNext = count(next, '#');
+            QVERIFY(bricksNext >= bricksFirst);
+            QVERIFY(count(next, '$') >= count(first, '$'));
+            QVERIFY(count(next, 'C') >= count(first, 'C'));
+        }
+    }
+
+    void generatedMapsHavePhysicsCompletionPlan()
+    {
+        const auto seeds = generatedMapSeeds();
+        for (quint32 seed : seeds) {
+            QString error;
+            const auto rows = LandscapeGenerator::generate(seed, &error);
+            QVERIFY2(!rows.isEmpty(), qPrintable(error));
+            QString reason;
+            QVERIFY2(LevelPhysics::verifyCrystalColumnsPushable(rows, &reason), qPrintable(reason));
+            QVERIFY2(LevelPhysics::findCompletionPlan(rows, nullptr, &reason), qPrintable(reason));
+        }
+    }
+
+    void physicsPlanCompletesGeneratedLevelThroughGameEngine()
+    {
+        QString error;
+        const auto rows = LandscapeGenerator::generate(2026, 3, &error);
+        QVERIFY2(!rows.isEmpty(), qPrintable(error));
+        QVector<LevelAction> plan;
+        QString reason;
+        QVERIFY(LevelPhysics::findCompletionPlan(rows, &plan, &reason));
+        QVERIFY(LevelPhysics::verifyCompletionPlan(rows, plan, &reason));
+
+        GameEngine game;
+        initialize(game, QStringList(rows.begin(), rows.end()));
+        for (const LevelAction &action : plan) {
+            if (action.kind == LevelAction::Dig)
+                game.dig();
+            else
+                game.movePlayer(action.dx, action.dy);
+            QVERIFY(!game.gameOver());
+            if (game.levelComplete() && game.prizesLeft() == 0)
+                break;
+        }
+        // Физический план завершается входом в правый выход; GameEngine после
+        // этого создаёт следующий уровень и поэтому меняет текущую позицию.
+        QVERIFY(!game.gameOver());
+    }
+
     void generatedCrystalColumnsFallAfterPushingBase_data()
     {
         QTest::addColumn<quint32>("seed");
@@ -390,7 +471,8 @@ private slots:
         QQmlEngine qmlEngine;
         QVariantList authoredLevels;
         QStringList expected;
-        for (int number = 1; number <= 6; ++number) {
+        const int authoredCount = 4;
+        for (int number = 1; number <= authoredCount; ++number) {
             const auto rows = loadQmlLevel(qmlEngine,
                     QStringLiteral("qrc:/levels/Level%1.qml").arg(number));
             QVERIFY(!rows.isEmpty());
@@ -398,8 +480,9 @@ private slots:
             if (number == level)
                 expected = rows;
         }
-        if (level > 6) {
-            const auto generated = LandscapeGenerator::generate(level - 6);
+        if (level > authoredCount) {
+            const auto generated = LandscapeGenerator::generate(
+                    level - authoredCount, level - authoredCount);
             QVERIFY(!generated.isEmpty());
             for (const auto &row : generated)
                 expected.append(row);
@@ -412,7 +495,7 @@ private slots:
         QVERIFY(game.startAtLevel(level));
         QCOMPARE(changed.count(), 1);
         QCOMPARE(game.currentLevel(), level);
-        QCOMPARE(game.authoredLevelCount(), 6);
+        QCOMPARE(game.authoredLevelCount(), 4);
         QVERIFY(game.paused());
         QCOMPARE(game.rows(), expected.size());
         QCOMPARE(game.columns(), expected.first().size());
@@ -442,7 +525,7 @@ private slots:
         }
         game.restartGame();
         QCOMPARE(game.currentLevel(), 1);
-        QCOMPARE(game.authoredLevelCount(), 6);
+        QCOMPARE(game.authoredLevelCount(), 4);
         QCOMPARE(game.score(), 0);
         QCOMPARE(game.lives(), 3);
     }

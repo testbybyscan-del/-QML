@@ -37,7 +37,7 @@ private slots:
     void selectedLevel_data()
     {
         QTest::addColumn<int>("level");
-        for (int level : {1, 6, 7, 50})
+        for (int level : {1, 4, 5, 50})
             QTest::newRow(qPrintable(QString::number(level))) << level;
     }
 
@@ -53,7 +53,7 @@ private slots:
         process.setProcessChannelMode(QProcess::MergedChannels);
         process.start(binary(), {"--level", QString::number(level)});
         QVERIFY(process.waitForStarted());
-        const QByteArray expected = QString("Начальный уровень: %1 Авторских уровней: 6")
+        const QByteArray expected = QString("Начальный уровень: %1 Авторских уровней: 4")
                                         .arg(level).toUtf8();
         QByteArray output;
         QElapsedTimer timer;
