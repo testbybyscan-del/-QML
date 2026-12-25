@@ -1,6 +1,7 @@
 #include "levelphysics.h"
 
 #include <QByteArray>
+#include <QHash>
 #include <QPoint>
 #include <QQueue>
 #include <QSet>
@@ -8,6 +9,8 @@
 #include <functional>
 
 namespace {
+
+constexpr int kLongCrystalFallRows = 6;
 
 bool isGem(QChar tile)
 {
@@ -162,9 +165,24 @@ private:
 
     void moveFalling(int fromRow, int fromCol, int toRow, int toCol, QChar gem)
     {
-        m_falling.remove(cellKey(fromRow, fromCol));
-        if (gem == QLatin1Char('C'))
-            m_falling.insert(cellKey(toRow, toCol));
+        const int fromKey = cellKey(fromRow, fromCol);
+        const int toKey = cellKey(toRow, toCol);
+        const bool wasFalling = m_falling.contains(fromKey);
+        m_falling.remove(fromKey);
+        if (gem == QLatin1Char('C')) {
+            m_falling.insert(toKey);
+            m_fallDistance.insert(toKey, wasFalling
+                    ? m_fallDistance.value(fromKey) + 1 : 0);
+        } else {
+            m_fallDistance.remove(toKey);
+        }
+    }
+
+    void clearFalling(int row, int col)
+    {
+        const int key = cellKey(row, col);
+        m_falling.remove(key);
+        m_fallDistance.remove(key);
     }
 
     bool movePlayer(int dx, int dy)
@@ -302,8 +320,16 @@ private:
                 }
 
                 if (!isGem(tileAt(row + 1, col))) {
-                    m_falling.remove(sourceKey);
+                    clearFalling(row, col);
                     continue;
+                }
+
+                if (fallingGem == QLatin1Char('C')
+                        && tileAt(row + 1, col) == QLatin1Char('#')
+                        && m_fallDistance.value(sourceKey) >= kLongCrystalFallRows) {
+                    m_grid[row][col] = QLatin1Char('*');
+                    clearFalling(row, col);
+                    return Changed;
                 }
 
                 int tumbleDirection = 0;
@@ -315,14 +341,14 @@ private:
                     }
                 }
                 if (tumbleDirection == 0) {
-                    m_falling.remove(sourceKey);
+                    clearFalling(row, col);
                     continue;
                 }
 
                 const QChar upperGem = m_grid[row][col];
                 const QChar tumblingGem = m_grid[row + 1][col];
-                m_falling.remove(cellKey(row, col));
-                m_falling.remove(cellKey(row + 1, col));
+                clearFalling(row, col);
+                clearFalling(row + 1, col);
                 if (upperGem == QLatin1Char('C'))
                     m_falling.insert(cellKey(row + 1, col));
                 if (tumblingGem == QLatin1Char('C'))
@@ -356,6 +382,7 @@ private:
     bool m_finished = false;
     bool m_valid = false;
     QSet<int> m_falling;
+    QHash<int, int> m_fallDistance;
 };
 
 bool walkableCell(const Simulator &sim, int row, int col)

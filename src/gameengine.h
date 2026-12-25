@@ -222,6 +222,10 @@ private:
     bool m_nearLockedSafe = false;
     bool m_playerMovedSinceCrystalUpdate = false;
     QSet<int> m_fallingCrystalCells;
+    // Суммарная высота непрерывного ступенчатого падения каждого Кристалла.
+    // Счётчик не сбрасывается боковым толканием: он относится к текущей
+    // непрерывной цепочке падения до устойчивой остановки на permanent кирпиче.
+    QHash<int, int> m_crystalFallDistance;
     QHash<int, int> m_pitPrizeDugCellByPosition;
 
     QVector<QString> m_grid; // каждый QString — строка уровня

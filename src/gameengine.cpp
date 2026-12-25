@@ -4,6 +4,12 @@
 #include <QDebug>
 #include <QSettings>
 
+namespace {
+// Минимальная суммарная высота непрерывного ступенчатого падения, после
+// которой Кристалл на постоянной кирпичной опоре становится бонусным Призом.
+constexpr int kLongCrystalFallRows = 6;
+}
+
 GameEngine::GameEngine(QObject *parent) : QObject(parent)
 {
     QSettings settings;
@@ -178,6 +184,7 @@ bool GameEngine::startAtLevel(int level)
     m_playerFacingRight = true;
     m_playerMovedSinceCrystalUpdate = false;
     m_fallingCrystalCells.clear();
+    m_crystalFallDistance.clear();
     m_pitPrizeDugCellByPosition.clear();
     loadLevel();
     return true;
@@ -221,6 +228,7 @@ void GameEngine::loadLevel()
     m_dugTileTimers.clear();
     m_pausedDugRemaining.clear();
     m_fallingCrystalCells.clear();
+    m_crystalFallDistance.clear();
     m_keyNoticeShownForVisit = false;
     m_keyCollectedNotice = false;
     m_safeOpenedNotice = false;
@@ -240,6 +248,7 @@ void GameEngine::loadLevel()
     }
     m_prizesLeft = 0;
     m_fallingCrystalCells.clear();
+    m_crystalFallDistance.clear();
 
     QVector<TileModel::Tile> tiles;
     QVector<EnemyModel::Enemy> enemies;
@@ -404,8 +413,8 @@ void GameEngine::movePlayer(int dx, int dy)
             return;
 
         // Push exactly one crystal by one cell; the crystal above it then follows normal gravity.
-        m_fallingCrystalCells.remove(ny * m_columns + nx);
-        m_fallingCrystalCells.remove(ny * m_columns + destinationX);
+        // Горизонтальное толкание само по себе не сбрасывает накопленную
+        // ступенчатую высоту: она нужна для правила длинного падения.
         setTileAt(ny, nx, '.');
         setTileAt(ny, destinationX, 'C');
         m_tilesModel.updateTile(ny, nx, "empty");
@@ -579,6 +588,7 @@ void GameEngine::startDugTileTimer(int row, int col)
             setTileAt(row, col, '*');
             m_pitPrizeDugCellByPosition.insert(tileKey, tileKey);
             m_fallingCrystalCells.remove(tileKey);
+            m_crystalFallDistance.remove(tileKey);
             m_tilesModel.updateTile(row, col, "bonusPrize");
         }
         timer->deleteLater();
@@ -637,9 +647,23 @@ void GameEngine::updateCrystals()
     };
     const auto moveFallingState = [this, &cellKey](int fromRow, int fromCol,
                                                   int toRow, int toCol, QChar gem) {
-        m_fallingCrystalCells.remove(cellKey(fromRow, fromCol));
-        if (gem == 'C')
-            m_fallingCrystalCells.insert(cellKey(toRow, toCol));
+        const int fromKey = cellKey(fromRow, fromCol);
+        const int toKey = cellKey(toRow, toCol);
+        const bool wasFalling = m_fallingCrystalCells.contains(fromKey);
+        m_fallingCrystalCells.remove(fromKey);
+        if (gem == 'C') {
+            m_fallingCrystalCells.insert(toKey);
+            if (wasFalling)
+                m_crystalFallDistance.insert(toKey, m_crystalFallDistance.value(fromKey) + 1);
+            else
+                m_crystalFallDistance.insert(toKey, 0);
+        } else {
+            m_crystalFallDistance.remove(toKey);
+        }
+    };
+    const auto clearFallingDistance = [this, &cellKey](int row, int col) {
+        m_fallingCrystalCells.remove(cellKey(row, col));
+        m_crystalFallDistance.remove(cellKey(row, col));
     };
     const auto movePitPrizeOrigin = [this, &cellKey](int fromRow, int fromCol,
                                                      int toRow, int toCol, QChar gem) {
@@ -715,12 +739,40 @@ void GameEngine::updateCrystals()
                 movePitPrizeOrigin(row, col, row + 1, col, fallingGem);
                 m_tilesModel.updateTile(row, col, "empty");
                 m_tilesModel.updateTile(row + 1, col, gemType(fallingGem));
+
+                // После прямого падения проверяем условие длинного падения
+                // на новой позиции кристалла.
+                if (fallingGem == 'C' && row + 2 < m_rows
+                        && tileAt(row + 2, col) == QLatin1Char('#')) {
+                    const int newKey = cellKey(row + 1, col);
+                    const int totalFall = m_crystalFallDistance.value(newKey);
+                    if (totalFall >= kLongCrystalFallRows) {
+                        setTileAt(row + 1, col, '*');
+                        clearFallingDistance(row + 1, col);
+                        m_crystalFallDistance.remove(newKey);
+                        m_tilesModel.updateTile(row + 1, col, "bonusPrize");
+                    }
+                }
                 return;
+            }
+
+            // Непрерывное падение закончено, если снизу стоит постоянная
+            // кирпичная опора. Суммарная высота считается по всем шагам
+            // вертикального смещения, а не только по прямой дистанции.
+            if (fallingGem == 'C' && tileAt(row + 1, col) == QLatin1Char('#')) {
+                const int totalFall = m_crystalFallDistance.value(sourceKey);
+                if (totalFall >= kLongCrystalFallRows) {
+                    setTileAt(row, col, '*');
+                    clearFallingDistance(row, col);
+                    m_crystalFallDistance.remove(sourceKey);
+                    m_tilesModel.updateTile(row, col, "bonusPrize");
+                    continue;
+                }
             }
 
             if (!isGem(row + 1, col))
             {
-                m_fallingCrystalCells.remove(sourceKey);
+                clearFallingDistance(row, col);
                 continue;
             }
 
@@ -735,7 +787,7 @@ void GameEngine::updateCrystals()
                 }
             }
             if (tumbleDirection == 0) {
-                m_fallingCrystalCells.remove(sourceKey);
+                clearFallingDistance(row, col);
                 continue;
             }
 
@@ -743,8 +795,8 @@ void GameEngine::updateCrystals()
             const QChar tumblingGem = tileAt(row + 1, col);
             movePitPrizeOrigin(row + 1, col, row + 1, col + tumbleDirection, tumblingGem);
             movePitPrizeOrigin(row, col, row + 1, col, upperGem);
-            m_fallingCrystalCells.remove(cellKey(row, col));
-            m_fallingCrystalCells.remove(cellKey(row + 1, col));
+            clearFallingDistance(row, col);
+            clearFallingDistance(row + 1, col);
             if (upperGem == 'C')
                 m_fallingCrystalCells.insert(cellKey(row + 1, col));
             if (tumblingGem == 'C')

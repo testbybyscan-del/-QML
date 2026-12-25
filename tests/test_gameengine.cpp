@@ -983,6 +983,44 @@ private slots:
         QCOMPARE(tileTypeAt(game, 2, 8), QStringLiteral("brick"));
     }
 
+    void longStepwiseCrystalFallBecomesBonusPrize()
+    {
+        // Кристалл проходит восемь пустых клеток по ступенчатому маршруту
+        // и останавливается на постоянной кирпичной опоре.
+        QStringList rows;
+        for (int row = 0; row < 13; ++row)
+            rows.append(QString(20, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][19] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[12][col] = QLatin1Char('#');
+        }
+        rows[1][3] = QLatin1Char('C');
+        rows[2][4] = QLatin1Char('#');
+        rows[3][5] = QLatin1Char('#');
+        rows[4][4] = QLatin1Char('#');
+        rows[5][5] = QLatin1Char('#');
+        rows[6][4] = QLatin1Char('#');
+        rows[7][5] = QLatin1Char('#');
+        rows[8][6] = QLatin1Char('#');
+        rows[9][5] = QLatin1Char('#');
+        rows[10][6] = QLatin1Char('#');
+        rows[11][1] = QLatin1Char('X');
+        rows[11][3] = QLatin1Char('P');
+
+        GameEngine game;
+        initialize(game, rows);
+        QCOMPARE(tileTypeAt(game, 1, 3), QString("crystal"));
+        for (int tick = 0; tick < 20; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 8, 4), QString("empty"));
+        QCOMPARE(game.prizesLeft(), 0);
+    }
+
     void crystalFallingIntoDugBrickBecomesBonusPrize()
     {
         QStringList rows = emptyLevel();
