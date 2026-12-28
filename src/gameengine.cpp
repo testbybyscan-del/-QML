@@ -664,7 +664,9 @@ void GameEngine::updateCrystals()
             if (wasFalling)
                 m_crystalFallDistance.insert(toKey, m_crystalFallDistance.value(fromKey) + 1);
             else
-                m_crystalFallDistance.insert(toKey, 0);
+                // Первый шаг падения уже считается одной клеткой пройденного
+                // пути; иначе суммарная высота занижается на единицу.
+                m_crystalFallDistance.insert(toKey, 1);
         } else {
             m_crystalFallDistance.remove(toKey);
         }

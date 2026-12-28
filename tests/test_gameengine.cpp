@@ -1021,6 +1021,35 @@ private slots:
         QCOMPARE(game.prizesLeft(), 0);
     }
 
+    void crystalFallingSixRowsBecomesBonusPrize()
+    {
+        // Прямое падение на шести клеток: порог kLongCrystalFallRows.
+        QStringList rows;
+        for (int row = 0; row < 13; ++row)
+            rows.append(QString(20, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][19] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[8][col] = QLatin1Char('#');
+        }
+        rows[1][3] = QLatin1Char('C');
+        rows[11][1] = QLatin1Char('P');
+        rows[11][18] = QLatin1Char('X');
+
+        GameEngine game;
+        initialize(game, rows);
+        QCOMPARE(tileTypeAt(game, 1, 3), QString("crystal"));
+        for (int tick = 0; tick < 20; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 7, 3), QString("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 8, 3), QString("brick"));
+        QCOMPARE(game.prizesLeft(), 0);
+    }
+
     void crystalFallingIntoDugBrickBecomesBonusPrize()
     {
         QStringList rows = emptyLevel();
