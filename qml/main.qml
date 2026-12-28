@@ -19,6 +19,12 @@ Window {
     property bool sessionStarted: false
     property string overlay: "menu"
     property string settingsReturn: "menu"
+    property string saveMessage: ""
+    Timer {
+        id: saveMessageTimer
+        interval: 2500
+        onTriggered: root.saveMessage = ""
+    }
     readonly property GameSettings gameSettingsObject: settings
     GameSettings { id: settings; objectName: "gameSettings" }
     function resumeGame() {
@@ -35,6 +41,24 @@ Window {
         settingsReturn = overlay === "menu" ? "menu" : ""
         overlay = "settings"
     }
+    function saveGame() {
+        if (!sessionStarted) return
+        saveMessage = gameEngine.saveGame("")
+                      ? qsTr("Игра сохранена")
+                      : qsTr("Не удалось сохранить игру")
+        saveMessageTimer.restart()
+    }
+    function loadGame() {
+        if (gameEngine.loadGame("")) {
+            sessionStarted = true
+            overlay = ""
+            saveMessage = qsTr("Игра загружена")
+            gameRoot.forceActiveFocus()
+        } else {
+            saveMessage = qsTr("Сохранение не найдено или повреждено")
+        }
+        saveMessageTimer.restart()
+    }
     function togglePause() {
         if (overlay === "settings") overlay = settingsReturn
         else if (overlay === "menu" && sessionStarted) resumeGame()
@@ -42,6 +66,8 @@ Window {
     }
     Shortcut { sequence: "Escape"; onActivated: root.togglePause() }
     Shortcut { sequence: "P"; onActivated: root.togglePause() }
+    Shortcut { sequence: "Ctrl+S"; onActivated: root.saveGame() }
+    Shortcut { sequence: "Ctrl+L"; onActivated: root.loadGame() }
     PlayerStyles { id: playerStyles }
     readonly property int tileSize: 32
     readonly property string messageFontFamily: zxSpectrumFont.status === FontLoader.Ready
@@ -593,8 +619,30 @@ Window {
         sessionStarted: root.sessionStarted
         onResumeRequested: root.resumeGame()
         onNewGameRequested: root.newGame()
+        onSaveRequested: root.saveGame()
+        onLoadRequested: root.loadGame()
         onSettingsRequested: root.openSettings()
         onQuitRequested: Qt.quit()
+    }
+    Rectangle {
+        z: 300
+        anchors.top: parent.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.topMargin: 16
+        visible: root.saveMessage !== ""
+        width: saveMessageText.width + 32
+        height: saveMessageText.height + 16
+        radius: 8
+        color: "#cc1e293b"
+        border.color: "#38bdf8"
+        border.width: 1
+        Text {
+            id: saveMessageText
+            anchors.centerIn: parent
+            text: root.saveMessage
+            color: "#f8fafc"
+            font.pixelSize: 15
+        }
     }
     SettingsPanel {
         anchors.fill: parent

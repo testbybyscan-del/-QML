@@ -5,6 +5,8 @@ Rectangle {
     property bool sessionStarted: false
     signal resumeRequested()
     signal newGameRequested()
+    signal saveRequested()
+    signal loadRequested()
     signal settingsRequested()
     signal quitRequested()
     color: "#ed0f172a"
@@ -36,6 +38,19 @@ Rectangle {
             width: parent.width
             text: root.sessionStarted ? qsTr("Новая игра") : qsTr("Начать игру")
             onClicked: root.newGameRequested()
+        }
+        MenuButton {
+            objectName: "saveButton"
+            width: parent.width
+            visible: root.sessionStarted
+            text: qsTr("Сохранить игру")
+            onClicked: root.saveRequested()
+        }
+        MenuButton {
+            objectName: "loadButton"
+            width: parent.width
+            text: qsTr("Загрузить игру")
+            onClicked: root.loadRequested()
         }
         MenuButton {
             objectName: "openSettingsButton"

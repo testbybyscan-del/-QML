@@ -1237,6 +1237,66 @@ private slots:
             QCOMPARE(game.prizesLeft(), countPrizes(rows));
         }
     }
+
+    void saveAndLoadRoundTripRestoresState()
+    {
+        QQmlEngine qmlEngine;
+        const QStringList rows = loadQmlLevel(qmlEngine, QStringLiteral("qrc:/levels/Level1.qml"));
+        QVERIFY(!rows.isEmpty());
+        // Игрок стартует в (3, 11); после хода вверх и четырёх шагов вправо
+        // dig() нацелен на (11, 8). На карте там пусто — ставим кирпич,
+        // чтобы копка была гарантированной.
+        setCell(const_cast<QStringList &>(rows), 11, 8, QLatin1Char('#'));
+
+        GameEngine game;
+        initialize(game, rows);
+        game.movePlayer(0, -1);
+        for (int step = 0; step < 4; ++step)
+            game.movePlayer(1, 0);
+        game.dig();
+
+        const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QVERIFY2(!dir.isEmpty(), "Путь AppDataLocation пуст");
+        QDir().mkpath(dir);
+        const QString path = QDir(dir).filePath(QStringLiteral("roundtrip-save.dat"));
+        QFile::remove(path);
+        QVERIFY(game.saveGame(path));
+        QVERIFY(QFileInfo::exists(path));
+
+        const int savedPlayerX = game.playerX();
+        const int savedPlayerY = game.playerY();
+        const int savedScore = game.score();
+        const int savedLives = game.lives();
+        const int savedLevel = game.currentLevel();
+        const bool savedHasKey = game.hasKey();
+
+        GameEngine restored;
+        initialize(restored, rows);
+        QVERIFY(restored.loadGame(path));
+
+        QCOMPARE(restored.playerX(), savedPlayerX);
+        QCOMPARE(restored.playerY(), savedPlayerY);
+        QCOMPARE(restored.score(), savedScore);
+        QCOMPARE(restored.lives(), savedLives);
+        QCOMPARE(restored.currentLevel(), savedLevel);
+        QCOMPARE(restored.hasKey(), savedHasKey);
+        // Полное сравнение поля: восстановленный движок обязан совпадать
+        // с исходным по типу каждой клетки.
+        TileModel *savedModel = game.tilesModel();
+        TileModel *restoredModel = restored.tilesModel();
+        QCOMPARE(restoredModel->rowCount(), savedModel->rowCount());
+        for (int index = 0; index < savedModel->rowCount(); ++index) {
+            const QModelIndex savedIndex = savedModel->index(index);
+            const int row = savedModel->data(savedIndex, TileModel::RowRole).toInt();
+            const int column = savedModel->data(savedIndex, TileModel::ColRole).toInt();
+            QCOMPARE(tileTypeAt(restored, row, column),
+                     tileTypeAt(game, row, column));
+        }
+        QVERIFY2(tileCells(game, QStringLiteral("dug")).size() > 0,
+                 "После dig() на карте должна быть выкопанная клетка");
+
+        QFile::remove(path);
+    }
 };
 
 QTEST_GUILESS_MAIN(GameEngineTest)

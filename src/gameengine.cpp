@@ -3,6 +3,10 @@
 #include <QtMath>
 #include <QDebug>
 #include <QSettings>
+#include <QFile>
+#include <QDir>
+#include <QStandardPaths>
+#include <QDataStream>
 
 namespace {
 // Минимальная суммарная высота непрерывного ступенчатого падения, после
@@ -234,7 +238,11 @@ void GameEngine::loadLevel()
     m_safeOpenedNotice = false;
 
     const QVector<QString> &level = m_levels.at(m_currentLevel - 1);
-    const LevelSnapshot &snapshot = m_levelSnapshots.at(m_currentLevel - 1);
+    // После загрузки из сохранения снимки уровней отсутствуют: используем пустой.
+    const LevelSnapshot emptySnapshot;
+    const LevelSnapshot &snapshot = m_currentLevel - 1 < m_levelSnapshots.size()
+                                        ? m_levelSnapshots.at(m_currentLevel - 1)
+                                        : emptySnapshot;
     const bool restoringSnapshot = snapshot.valid;
     m_rows = level.size();
     m_columns = level.isEmpty() ? 0 : level.first().size();
@@ -886,4 +894,190 @@ void GameEngine::updateGame()
         }
     }
     if (changed) m_enemiesModel.refresh();
+}
+
+SavedGameState GameEngine::captureState() const
+{
+    SavedGameState state;
+    state.currentGrid = m_grid;
+    state.playerX = m_playerX;
+    state.playerY = m_playerY;
+    state.score = m_score;
+    state.lives = m_lives;
+    state.currentLevel = m_currentLevel;
+    state.landscapeSeed = m_landscapeSeed;
+    state.levels = m_levels;
+    state.levelDifficulties = m_levelDifficulties;
+    state.hasKey = m_hasKey;
+    // Модель хранит тип "dug" отдельно от сетки: собираем такие клетки,
+    // чтобы восстановить их после загрузки.
+    for (int index = 0; index < m_tilesModel.rowCount(); ++index) {
+        const QModelIndex tileIndex = m_tilesModel.index(index);
+        const QString type = m_tilesModel.data(tileIndex, TileModel::TypeRole).toString();
+        if (type == QLatin1String("dug")) {
+            const int row = m_tilesModel.data(tileIndex, TileModel::RowRole).toInt();
+            const int col = m_tilesModel.data(tileIndex, TileModel::ColRole).toInt();
+            state.dugCells.append(QStringLiteral("%1,%2").arg(row).arg(col));
+        }
+    }
+    return state;
+}
+
+void GameEngine::restoreState(const SavedGameState &state)
+{
+    // Останавливаем все таймеры
+    for (QTimer *timer : m_dugTileTimers) {
+        timer->stop();
+        timer->deleteLater();
+    }
+    m_dugTileTimers.clear();
+    m_pausedDugRemaining.clear();
+
+    // Восстанавливаем основные поля
+    m_grid = state.currentGrid;
+    m_playerX = state.playerX;
+    m_playerY = state.playerY;
+    m_score = state.score;
+    m_lives = state.lives;
+    m_currentLevel = state.currentLevel;
+    m_landscapeSeed = state.landscapeSeed;
+    m_levels = state.levels;
+    m_levelDifficulties = state.levelDifficulties;
+    m_hasKey = state.hasKey;
+    m_authoredLevelCount = m_levels.size(); // временно, будет исправлено при загрузке
+
+    // Сбрасываем временное состояние
+    m_playerState = "idle";
+    m_playerFacingRight = true;
+    m_gameOver = false;
+    m_levelComplete = false;
+    m_keyRequiredNotice = false;
+    m_keyCollectedNotice = false;
+    m_safeOpenedNotice = false;
+    m_keyNoticeShownForVisit = false;
+    m_nearLockedSafe = false;
+    m_playerMovedSinceCrystalUpdate = false;
+    m_fallingCrystalCells.clear();
+    m_crystalFallDistance.clear();
+    m_pitPrizeDugCellByPosition.clear();
+    // Снимок восстановленного уровня, чтобы loadLevel() не перезаписал
+    // восстановленную карту исходной картой из m_levels.
+    m_levelSnapshots.clear();
+    if (m_currentLevel >= 1 && m_currentLevel <= m_levels.size()) {
+        LevelSnapshot restored;
+        restored.grid = state.currentGrid;
+        restored.playerX = state.playerX;
+        restored.playerY = state.playerY;
+        restored.valid = true;
+        m_levelSnapshots.resize(m_levels.size());
+        m_levelSnapshots[m_currentLevel - 1] = restored;
+    }
+
+    // Пересчитываем количество оставшихся призов
+    m_prizesLeft = 0;
+    for (const QString &row : m_grid) {
+        for (const QChar &ch : row) {
+            if (ch == '$')
+                ++m_prizesLeft;
+        }
+    }
+
+    emit scoreChanged();
+    emit playerPositionChanged();
+    emit playerStateChanged();
+    emit statusChanged();
+    emit hasKeyChanged();
+    emit levelChanged();
+}
+
+QString GameEngine::resolveSavePath(const QString &fileName) const
+{
+    if (!fileName.isEmpty())
+        return fileName;
+    const QString last = lastSaveFileName();
+    if (!last.isEmpty())
+        return last;
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty())
+        return QString();
+    return QDir(dir).filePath(QStringLiteral("boulderdash-save.dat"));
+}
+
+bool GameEngine::saveGame(const QString &fileName)
+{
+    const QString path = resolveSavePath(fileName);
+    if (path.isEmpty())
+        return false;
+
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+
+    QDataStream out(&file);
+    out.setVersion(QDataStream::Qt_5_15);
+
+    SavedGameState state = captureState();
+    out << state.currentGrid;
+    out << state.playerX << state.playerY;
+    out << state.score << state.lives;
+    out << state.currentLevel << state.landscapeSeed;
+    out << state.levels;
+    out << state.levelDifficulties;
+    out << state.hasKey;
+    out << state.dugCells;
+
+    file.close();
+
+    QSettings settings;
+    settings.setValue(QStringLiteral("lastSaveFileName"), path);
+    return true;
+}
+
+bool GameEngine::loadGame(const QString &fileName)
+{
+    const QString path = resolveSavePath(fileName);
+    if (path.isEmpty())
+        return false;
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+
+    QDataStream in(&file);
+    in.setVersion(QDataStream::Qt_5_15);
+
+    SavedGameState state;
+    in >> state.currentGrid;
+    in >> state.playerX >> state.playerY;
+    in >> state.score >> state.lives;
+    in >> state.currentLevel >> state.landscapeSeed;
+    in >> state.levels;
+    in >> state.levelDifficulties;
+    in >> state.hasKey;
+    in >> state.dugCells;
+
+    file.close();
+
+    if (in.status() != QDataStream::Ok)
+        return false;
+
+    restoreState(state);
+    loadLevel(); // перезагружаем уровень для синхронизации моделей
+
+    // loadLevel() перестраивает модель только по сетке; клетки, которые
+    // были выкопаны, снова помечаем как "dug".
+    for (const QString &cell : state.dugCells) {
+        const QStringList parts = cell.split(QLatin1Char(','));
+        if (parts.size() != 2)
+            continue;
+        m_tilesModel.updateTile(parts.first().toInt(), parts.last().toInt(),
+                                 QStringLiteral("dug"));
+    }
+    return true;
+}
+
+QString GameEngine::lastSaveFileName() const
+{
+    QSettings settings;
+    return settings.value(QStringLiteral("lastSaveFileName")).toString();
 }

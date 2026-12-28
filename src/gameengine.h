@@ -97,6 +97,23 @@ private:
     QVector<Enemy> m_enemies;
 };
 
+// ---------- Состояние для сохранения ----------
+struct SavedGameState {
+    QVector<QString> currentGrid;
+    int playerX = 0;
+    int playerY = 0;
+    int score = 0;
+    int lives = 3;
+    int currentLevel = 1;
+    int landscapeSeed = 0;
+    QVector<QVector<QString>> levels;
+    QVector<int> levelDifficulties;
+    bool hasKey = false;
+    // Выкопанные клетки в формате "row,col": в сетке они '.',
+    // а модель показывает "dug", поэтому их нужно сохранять отдельно.
+    QStringList dugCells;
+};
+
 // ---------- Игровой движок ----------
 class GameEngine : public QObject
 {
@@ -161,6 +178,9 @@ public:
     Q_INVOKABLE void updateCrystals();
     Q_INVOKABLE void initializeLevels(const QVariantList &authoredLevels);
     Q_INVOKABLE void restartGame();
+    Q_INVOKABLE bool saveGame(const QString &fileName);
+    Q_INVOKABLE bool loadGame(const QString &fileName);
+    Q_INVOKABLE QString lastSaveFileName() const;
     bool startAtLevel(int level);
     Q_INVOKABLE void dismissKeyRequiredNotice();
     Q_INVOKABLE void dismissKeyCollectedNotice();
@@ -196,6 +216,9 @@ private:
     QChar tileAt(int row, int col) const;
     void setTileAt(int row, int col, QChar ch);
     bool playerCanEnter(int row, int col) const;
+    SavedGameState captureState() const;
+    void restoreState(const SavedGameState &state);
+    QString resolveSavePath(const QString &fileName) const;
 
     int m_columns = 0;
     int m_rows = 0;
