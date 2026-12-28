@@ -41,5 +41,7 @@
         <file alias="components/MenuButton.qml">qml/components/MenuButton.qml</file>
         <file alias="components/GameMenu.qml">qml/components/GameMenu.qml</file>
         <file alias="components/SettingsPanel.qml">qml/components/SettingsPanel.qml</file>
+        <file alias="sounds/notice-alert.wav">assets/sounds/notice-alert.wav</file>
+        <file alias="sounds/notice-success.wav">assets/sounds/notice-success.wav</file>
     </qresource>
 </RCC>

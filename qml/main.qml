@@ -1,5 +1,6 @@
 import QtQuick 2.15
 import QtQuick.Window 2.15
+import QtMultimedia 5.15
 import "components"
 import "levels" as Levels
 import BoulderDash 1.0
@@ -24,6 +25,35 @@ Window {
         id: saveMessageTimer
         interval: 2500
         onTriggered: root.saveMessage = ""
+    }
+
+    // Звуковое оповещение для сообщений Сейфа и Ключа.
+    SoundEffect {
+        id: noticeAlertSound
+        source: "qrc:/sounds/notice-alert.wav"
+        volume: 0.9
+    }
+    SoundEffect {
+        id: noticeSuccessSound
+        source: "qrc:/sounds/notice-success.wav"
+        volume: 0.9
+    }
+    // Автоматическая пауза перед закрытием сообщений: клик
+    // по кнопке больше не обязателен, но остаётся доступен.
+    Timer {
+        id: keyRequiredNoticeTimer
+        interval: 1800
+        onTriggered: gameEngine.dismissKeyRequiredNotice()
+    }
+    Timer {
+        id: keyCollectedNoticeTimer
+        interval: 1800
+        onTriggered: gameEngine.dismissKeyCollectedNotice()
+    }
+    Timer {
+        id: safeOpenedNoticeTimer
+        interval: 1800
+        onTriggered: gameEngine.dismissSafeOpenedNotice()
     }
     readonly property GameSettings gameSettingsObject: settings
     GameSettings { id: settings; objectName: "gameSettings" }
@@ -403,6 +433,14 @@ Window {
             visible: gameEngine.keyRequiredNotice && !gameEngine.gameOver
             color: "#990f172a"
             z: 101
+            onVisibleChanged: {
+                if (visible) {
+                    noticeAlertSound.play()
+                    keyRequiredNoticeTimer.restart()
+                } else {
+                    keyRequiredNoticeTimer.stop()
+                }
+            }
 
             Rectangle {
                 anchors.centerIn: parent
@@ -471,6 +509,14 @@ Window {
             visible: gameEngine.keyCollectedNotice && !gameEngine.gameOver
             color: "#990f172a"
             z: 102
+            onVisibleChanged: {
+                if (visible) {
+                    noticeSuccessSound.play()
+                    keyCollectedNoticeTimer.restart()
+                } else {
+                    keyCollectedNoticeTimer.stop()
+                }
+            }
 
             Rectangle {
                 anchors.centerIn: parent
@@ -539,6 +585,14 @@ Window {
             visible: gameEngine.safeOpenedNotice && !gameEngine.gameOver
             color: "#990f172a"
             z: 103
+            onVisibleChanged: {
+                if (visible) {
+                    noticeSuccessSound.play()
+                    safeOpenedNoticeTimer.restart()
+                } else {
+                    safeOpenedNoticeTimer.stop()
+                }
+            }
 
             Rectangle {
                 anchors.centerIn: parent

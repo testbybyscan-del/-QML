@@ -10,7 +10,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-find_package(Qt5 5.15 COMPONENTS Core Quick Gui Qml REQUIRED)
+find_package(Qt5 5.15 COMPONENTS Core Quick Gui Qml Multimedia REQUIRED)
 
 include(CTest)
 
@@ -36,6 +36,7 @@ target_link_libraries(boulderdash PRIVATE
     Qt5::Quick
     Qt5::Gui
     Qt5::Qml
+    Qt5::Multimedia
 )
 
 if(BUILD_TESTING)
