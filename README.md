@@ -62,7 +62,7 @@
 
 | Компонент | Версия | Зачем |
 |-----------|--------|-------|
-| **Qt** | 5.15.x | Core, Quick, Gui, Qml; Test для тестов (`Qt5::...`). Qt 6 текущей сборкой не поддерживается |
+| **Qt** | 5.15.x | Core, Quick, Gui, Qml, Multimedia; Test для тестов (`Qt5::...`). Qt 6 текущей сборкой не поддерживается |
 | **CMake** | 3.16+ | Система сборки |
 | **Компилятор** | C++17 | Сборка проекта |
 | **Ninja** | любая | Быстрый генератор сборки |
@@ -76,10 +76,44 @@
 ```bash
 sudo apt update
 sudo apt install build-essential cmake ninja-build qtbase5-dev qtdeclarative5-dev \
-    qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml qml-module-qtqml-models2
+    qtmultimedia5-dev qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml \
+    qml-module-qtqml-models2 qml-module-qtmultimedia
 ```
 
+`qtmultimedia5-dev` нужен для сборки (компонент `Multimedia` в `find_package(Qt5 ...)`), `qml-module-qtmultimedia` — для рантайма: без него игра падает с `module "QtMultimedia" is not installed`.
+
 При другой установке Qt укажите путь к комплекту Qt 5.15 через `CMAKE_PREFIX_PATH`. Для уже подготовленного локального окружения H2 установка системных пакетов не требуется; команды приведены ниже.
+
+### Идемпотентная установка на новой машине (Ubuntu/Debian)
+
+Все команды ниже можно запускать многократно: они не создают дубликатов, не перезаписывают чужие настройки и доводят систему до одного и того же состояния.
+
+```bash
+# 1. Каталог для репозиториев (создаётся один раз; требует прав root)
+sudo mkdir -p /DEV && sudo chown "$USER":"$USER" /DEV
+
+# 2. Клонирование репозитория (пропускается, если уже склонирован)
+[ -d /DEV/QML/.git ] || git clone https://github.com/testbybyscan-del/-QML /DEV/QML
+
+# 3. Зависимости сборки и рантайм-модули QML (apt пропускает уже установленное)
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build qtbase5-dev qtdeclarative5-dev \
+    qtmultimedia5-dev qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml \
+    qml-module-qtqml-models2 qml-module-qtmultimedia
+
+# 4. Алиас bldr в ~/.bashrc (добавляется ровно один раз)
+grep -q 'alias bldr=' ~/.bashrc || printf '\n# Boulder Dash\nalias bldr="cd /DEV/QML && ./build_and_run.sh"\n' >> ~/.bashrc
+
+# 5. Сборка и запуск (cmake/ninja пересобирают только изменившееся)
+cd /DEV/QML && ./build_and_run.sh
+```
+
+Примечания по идемпотентности:
+
+- Алиас добавляйте в `~/.bashrc` пользователя, а не в профильный каталог OpenCode (`$HOME/OpenCodeHome`): в обычном терминале bash читает именно `~/.bashrc`.
+- После правки `~/.bashrc` в уже открытом терминале выполните `source ~/.bashrc` или откройте новый терминал.
+- `build_and_run.sh` конфигурирует и собирает проект в `build-qt5`; повторный запуск безопасен, игра пересобирается только при изменении исходников.
+- Повторное клонирование в существующий каталог не выполняется благодаря проверке `[ -d /DEV/QML/.git ]`; чтобы обновить репозиторий, используйте `git -C /DEV/QML pull`.
 
 ### Расширения VS Code
 
@@ -105,7 +139,7 @@ cmake --build build-qt5 --parallel 2
 ./build-qt5/boulderdash
 ```
 
-Или выполните `./build_and_run.sh`. Подробности установки зависимостей находятся в [`README_RUN.md`](README_RUN.md).
+Или выполните `./build_and_run.sh`. После идемпотентной установки (см. раздел выше) из любого каталога можно запустить игру командой `bldr` — она собирается из `~/.bashrc` и ведёт в `/DEV/QML`. Подробности установки зависимостей находятся в [`README_RUN.md`](README_RUN.md).
 
 Тесты игровой логики и QML-компонентов собираются вместе с проектом (`BUILD_TESTING=ON` по умолчанию) и запускаются через CTest:
 

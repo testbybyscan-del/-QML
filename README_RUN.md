@@ -15,8 +15,13 @@
 ```bash
 sudo apt update
 sudo apt install cmake ninja-build build-essential qtbase5-dev qtdeclarative5-dev \
-    qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml qml-module-qtqml-models2
+    qtmultimedia5-dev qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtqml \
+    qml-module-qtqml-models2 qml-module-qtmultimedia
 ```
+
+`qtmultimedia5-dev` нужен для сборки компонента `Multimedia`, `qml-module-qtmultimedia` — для рантайма; без них запуск падает с `module "QtMultimedia" is not installed`.
+
+Полный идемпотентный порядок (клонирование в `/DEV/QML`, зависимости, алиас `bldr` в `~/.bashrc`, сборка) описан в [`README.md`](README.md), раздел «Идемпотентная установка на новой машине».
 
 ### 2. Создание директории для сборки
 ```bash
