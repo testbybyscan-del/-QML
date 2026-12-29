@@ -17,6 +17,11 @@ constexpr int kLongCrystalFallRows = 6;
 
 QString physicsLogPath()
 {
+#ifdef BOULDERDASH_LOG_DIR
+    const QString repoDir = QStringLiteral(BOULDERDASH_LOG_DIR);
+    if (QDir(repoDir).exists())
+        return QDir(repoDir).filePath(QStringLiteral("boulderdash-physics.log"));
+#endif
     const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (dir.isEmpty())
         return {};

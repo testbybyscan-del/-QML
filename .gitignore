@@ -24,3 +24,6 @@ Makefile
 .DS_Store
 *.swp
 arch/
+
+# Журнал физики (создаётся при запуске/тестах)
+boulderdash-physics.log

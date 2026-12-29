@@ -39,6 +39,12 @@ target_link_libraries(boulderdash PRIVATE
     Qt5::Multimedia
 )
 
+# Журнал физики пишется в корень репозитория, чтобы его было удобно
+# смотреть рядом с исходниками при ручном тестировании.
+target_compile_definitions(boulderdash PRIVATE
+    BOULDERDASH_LOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
 if(BUILD_TESTING)
     find_package(Qt5 5.15 COMPONENTS Test REQUIRED)
 
@@ -58,6 +64,9 @@ if(BUILD_TESTING)
         Qt5::Qml
         Qt5::Test
     )
+    target_compile_definitions(test_gameengine PRIVATE
+        BOULDERDASH_LOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
 
     add_executable(test_gamesettings tests/test_gamesettings.cpp src/gamesettings.cpp src/gamesettings.h)
     target_link_libraries(test_gamesettings PRIVATE Qt5::Core Qt5::Test)
@@ -70,6 +79,9 @@ if(BUILD_TESTING)
         ${QML_RESOURCES}
     )
     target_link_libraries(test_crystal_rules PRIVATE Qt5::Core Qt5::Qml Qt5::Test)
+    target_compile_definitions(test_crystal_rules PRIVATE
+        BOULDERDASH_LOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
     add_test(NAME crystal_rules COMMAND test_crystal_rules)
     add_test(NAME gameengine COMMAND test_gameengine)
     add_executable(test_tilelibrary
@@ -86,6 +98,9 @@ if(BUILD_TESTING)
     )
     target_link_libraries(test_tilelibrary PRIVATE
         Qt5::Core Qt5::Gui Qt5::Quick Qt5::Qml Qt5::Test
+    )
+    target_compile_definitions(test_tilelibrary PRIVATE
+        BOULDERDASH_LOG_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
     )
     add_test(NAME tilelibrary COMMAND test_tilelibrary)
     add_executable(test_startup tests/test_startup.cpp)
