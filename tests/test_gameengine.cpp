@@ -1144,6 +1144,96 @@ private slots:
         QCOMPARE(tileTypeAt(game, 5, 3), QStringLiteral("empty"));
     }
 
+    void crystalLongFallOntoBonusPrizeBecomesBonusPrize()
+    {
+        // Кристалл падает шесть клеток и останавливается на неподвижном
+        // дополнительном Призе '*': правило длинного падения должно
+        // срабатывать и на этой постоянной опоре.
+        QStringList rows;
+        for (int row = 0; row < 10; ++row)
+            rows.append(QString(9, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][8] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[9][col] = QLatin1Char('#');
+        }
+        setCell(rows, 1, 3, QLatin1Char('C'));
+        setCell(rows, 8, 3, QLatin1Char('*'));
+        setCell(rows, 8, 1, QLatin1Char('P'));
+        setCell(rows, 8, 7, QLatin1Char('X'));
+
+        GameEngine game;
+        initialize(game, rows);
+        for (int tick = 0; tick < 10; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 7, 3), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 8, 3), QStringLiteral("bonusPrize"));
+    }
+
+    void longFallBonusPrizeInDugCellRestoresBrickAfterCapture()
+    {
+        // Длинное падение превращает Кристалл в '*' внутри выкопанной
+        // клетки с активным таймером. Захват такого Приза обязан запустить
+        // восстановление Кирпича, как и для обычного Приза в яме.
+        QStringList rows;
+        for (int row = 0; row < 11; ++row)
+            rows.append(QString(9, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][8] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[10][col] = QLatin1Char('#');
+        }
+        setCell(rows, 1, 3, QLatin1Char('C'));
+        setCell(rows, 8, 3, QLatin1Char('#'));
+        setCell(rows, 9, 3, QLatin1Char('#'));
+        setCell(rows, 7, 2, QLatin1Char('P'));
+        setCell(rows, 9, 7, QLatin1Char('X'));
+
+        GameEngine game;
+        initialize(game, rows);
+        game.dig(); // копаем (8,3), под ним остаётся кирпич (9,3)
+        for (int tick = 0; tick < 10; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 8, 3), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 9, 3), QStringLiteral("brick"));
+
+        QTimer *dugTimer = nullptr;
+        for (QTimer *timer : game.findChildren<QTimer *>()) {
+            if (timer->isActive()) {
+                dugTimer = timer;
+                break;
+            }
+        }
+        QVERIFY(dugTimer != nullptr);
+        dugTimer->setInterval(1);
+        QTRY_VERIFY(!dugTimer->isActive());
+        QCOMPARE(tileTypeAt(game, 8, 3), QStringLiteral("bonusPrize"));
+
+        game.movePlayer(1, 0);
+        game.movePlayer(0, 1);
+        QCOMPARE(tileTypeAt(game, 8, 3), QStringLiteral("dug"));
+        QCOMPARE(game.score(), 100);
+
+        QTimer *restoreTimer = nullptr;
+        for (QTimer *timer : game.findChildren<QTimer *>()) {
+            if (timer->isActive()) {
+                restoreTimer = timer;
+                break;
+            }
+        }
+        QVERIFY(restoreTimer != nullptr);
+        restoreTimer->setInterval(1);
+        QTRY_COMPARE(tileTypeAt(game, 8, 3), QStringLiteral("brick"));
+    }
+
     void crystalFallingIntoDugBrickBecomesBonusPrize()
     {
         QStringList rows = emptyLevel();

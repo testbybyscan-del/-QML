@@ -20,6 +20,11 @@ bool isGem(QChar tile)
             || tile == QLatin1Char('S');
 }
 
+bool isLongFallSupport(QChar tile)
+{
+    return tile == QLatin1Char('#') || tile == QLatin1Char('*');
+}
+
 class Simulator
 {
 public:
@@ -177,7 +182,7 @@ private:
         if (gem == QLatin1Char('C')) {
             m_falling.insert(toKey);
             m_fallDistance.insert(toKey, wasFalling
-                    ? m_fallDistance.value(fromKey) + 1 : 0);
+                    ? m_fallDistance.value(fromKey) + 1 : 1);
         } else {
             m_fallDistance.remove(toKey);
         }
@@ -210,9 +215,21 @@ private:
                     || (ny == m_playerY && destinationX == m_playerX))
                 return m_facingRight != wasFacingRight;
 
-            // Толкаем ровно один Кристалл на одну клетку.
-            m_falling.remove(cellKey(ny, nx));
-            m_falling.remove(cellKey(ny, destinationX));
+            // Толкаем ровно один Кристалл на одну клетку, сохраняя
+            // накопленную высоту падения для правила длинного падения.
+            const int sourceKey = cellKey(ny, nx);
+            const int destinationKey = cellKey(ny, destinationX);
+            const bool wasFalling = m_falling.contains(sourceKey);
+            const int fallDistance = m_fallDistance.take(sourceKey);
+            m_falling.remove(sourceKey);
+            if (wasFalling)
+                m_falling.insert(destinationKey);
+            else
+                m_falling.remove(destinationKey);
+            if (fallDistance > 0)
+                m_fallDistance.insert(destinationKey, fallDistance);
+            else
+                m_fallDistance.remove(destinationKey);
             m_grid[ny][nx] = QLatin1Char('.');
             m_grid[ny][destinationX] = QLatin1Char('C');
         }
@@ -321,20 +338,27 @@ private:
                     m_grid[row][col] = QLatin1Char('.');
                     m_grid[row + 1][col] = fallingGem;
                     moveFalling(row, col, row + 1, col, fallingGem);
+                    if (fallingGem == QLatin1Char('C') && row + 2 < m_rows
+                            && isLongFallSupport(tileAt(row + 2, col))
+                            && m_fallDistance.value(cellKey(row + 1, col))
+                                    >= kLongCrystalFallRows) {
+                        m_grid[row + 1][col] = QLatin1Char('*');
+                        clearFalling(row + 1, col);
+                    }
+                    return Changed;
+                }
+
+                if (fallingGem == QLatin1Char('C')
+                        && isLongFallSupport(tileAt(row + 1, col))
+                        && m_fallDistance.value(sourceKey) >= kLongCrystalFallRows) {
+                    m_grid[row][col] = QLatin1Char('*');
+                    clearFalling(row, col);
                     return Changed;
                 }
 
                 if (!isGem(tileAt(row + 1, col))) {
                     clearFalling(row, col);
                     continue;
-                }
-
-                if (fallingGem == QLatin1Char('C')
-                        && tileAt(row + 1, col) == QLatin1Char('#')
-                        && m_fallDistance.value(sourceKey) >= kLongCrystalFallRows) {
-                    m_grid[row][col] = QLatin1Char('*');
-                    clearFalling(row, col);
-                    return Changed;
                 }
 
                 int tumbleDirection = 0;
@@ -352,12 +376,22 @@ private:
 
                 const QChar upperGem = m_grid[row][col];
                 const QChar tumblingGem = m_grid[row + 1][col];
+                const int upperDistBefore = m_fallDistance.value(cellKey(row, col), 0);
+                const int lowerDistBefore = m_fallDistance.value(cellKey(row + 1, col), 0);
                 clearFalling(row, col);
                 clearFalling(row + 1, col);
-                if (upperGem == QLatin1Char('C'))
-                    m_falling.insert(cellKey(row + 1, col));
-                if (tumblingGem == QLatin1Char('C'))
-                    m_falling.insert(cellKey(row + 1, col + tumbleDirection));
+                if (upperGem == QLatin1Char('C')) {
+                    const int newUpperKey = cellKey(row + 1, col);
+                    m_falling.insert(newUpperKey);
+                    m_fallDistance.insert(newUpperKey, upperDistBefore + 1);
+                }
+                if (tumblingGem == QLatin1Char('C')) {
+                    const int newLowerKey = cellKey(row + 1, col + tumbleDirection);
+                    m_falling.insert(newLowerKey);
+                    m_fallDistance.remove(newLowerKey);
+                    if (lowerDistBefore > 0)
+                        m_fallDistance.insert(newLowerKey, lowerDistBefore);
+                }
                 m_grid[row][col] = QLatin1Char('.');
                 m_grid[row + 1][col + tumbleDirection] = tumblingGem;
                 m_grid[row + 1][col] = upperGem;

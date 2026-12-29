@@ -780,6 +780,27 @@ void GameEngine::updateCrystals()
         m_fallingCrystalCells.remove(cellKey(row, col));
         m_crystalFallDistance.remove(cellKey(row, col));
     };
+    const auto isLongFallSupport = [](QChar tile) {
+        // Постоянная опора для правила длинного падения: кирпич и неподвижный
+        // дополнительный Приз '*' (он остаётся в клетке до захвата).
+        return tile == QLatin1Char('#') || tile == QLatin1Char('*');
+    };
+    const auto hasActiveDugTimer = [this](int key) {
+        const auto it = m_dugTileTimers.constFind(key);
+        if (it != m_dugTileTimers.cend() && it.value() && it.value()->isActive())
+            return true;
+        return m_pausedDugRemaining.contains(key);
+    };
+    const auto convertCrystalToBonusPrize =
+            [this, &cellKey, &clearFallingDistance, &hasActiveDugTimer](int row, int col) {
+        const int key = cellKey(row, col);
+        setTileAt(row, col, '*');
+        clearFallingDistance(row, col);
+        m_crystalFallDistance.remove(key);
+        if (hasActiveDugTimer(key))
+            m_pitPrizeDugCellByPosition.insert(key, key);
+        m_tilesModel.updateTile(row, col, "bonusPrize");
+    };
     // Dug tiles are traversable. The player's cell remains an obstacle to object
     // movement; lethal contact is checked only for a falling Crystal with a gap.
     // Портальные безопасные клетки x/X не создают помех гравитации Кристаллов:
@@ -861,16 +882,13 @@ void GameEngine::updateCrystals()
                 // После прямого падения проверяем условие длинного падения
                 // на новой позиции кристалла.
                 if (fallingGem == 'C' && row + 2 < m_rows
-                        && tileAt(row + 2, col) == QLatin1Char('#')) {
+                        && isLongFallSupport(tileAt(row + 2, col))) {
                     const int newKey = cellKey(row + 1, col);
                     const int totalFall = m_crystalFallDistance.value(newKey);
                     if (totalFall >= kLongCrystalFallRows) {
                         physicsLog(QStringLiteral("long fall inline: crystal (%1,%2)->bonusPrize distance=%3")
                                    .arg(row + 1).arg(col).arg(totalFall));
-                        setTileAt(row + 1, col, '*');
-                        clearFallingDistance(row + 1, col);
-                        m_crystalFallDistance.remove(newKey);
-                        m_tilesModel.updateTile(row + 1, col, "bonusPrize");
+                        convertCrystalToBonusPrize(row + 1, col);
                     }
                 }
                 return;
@@ -879,18 +897,22 @@ void GameEngine::updateCrystals()
             // Непрерывное падение закончено, если снизу стоит постоянная
             // кирпичная опора. Суммарная высота считается по всем шагам
             // вертикального смещения, а не только по прямой дистанции.
-            if (fallingGem == 'C' && tileAt(row + 1, col) == QLatin1Char('#')) {
+            const QChar supportTile = tileAt(row + 1, col);
+            if (fallingGem == 'C' && isLongFallSupport(supportTile)) {
                 const int totalFall = m_crystalFallDistance.value(sourceKey);
-                if (wasFalling || totalFall > 0)
-                    physicsLog(QStringLiteral("crystal rests on brick (%1,%2) distance=%3")
-                               .arg(row).arg(col).arg(totalFall));
+                if (wasFalling || totalFall > 0) {
+                    if (supportTile == QLatin1Char('#')) {
+                        physicsLog(QStringLiteral("crystal rests on brick (%1,%2) distance=%3")
+                                   .arg(row).arg(col).arg(totalFall));
+                    } else {
+                        physicsLog(QStringLiteral("crystal rests on support tile=%1 (%2,%3) distance=%4")
+                                   .arg(supportTile).arg(row).arg(col).arg(totalFall));
+                    }
+                }
                 if (totalFall >= kLongCrystalFallRows) {
                     physicsLog(QStringLiteral("long fall support: crystal (%1,%2)->bonusPrize distance=%3")
                                .arg(row).arg(col).arg(totalFall));
-                    setTileAt(row, col, '*');
-                    clearFallingDistance(row, col);
-                    m_crystalFallDistance.remove(sourceKey);
-                    m_tilesModel.updateTile(row, col, "bonusPrize");
+                    convertCrystalToBonusPrize(row, col);
                     continue;
                 }
             }
