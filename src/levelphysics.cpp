@@ -14,8 +14,10 @@ constexpr int kLongCrystalFallRows = 6;
 
 bool isGem(QChar tile)
 {
+    // '*' — дополнительный Приз — остаётся в яме до захвата и не движется
+    // физикой падения/опрокидывания.
     return tile == QLatin1Char('C') || tile == QLatin1Char('$')
-            || tile == QLatin1Char('S') || tile == QLatin1Char('*');
+            || tile == QLatin1Char('S');
 }
 
 class Simulator

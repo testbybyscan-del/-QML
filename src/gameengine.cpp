@@ -741,7 +741,9 @@ void GameEngine::updateCrystals()
 
     const auto isGem = [this](int row, int col) {
         const QChar tile = tileAt(row, col);
-        return tile == 'C' || tile == '$' || tile == 'S' || tile == '*';
+        // Дополнительный Приз '*' остаётся в яме до захвата и не участвует
+        // в падении/опрокидывании как подвижный Кристалл или обычный Приз.
+        return tile == 'C' || tile == '$' || tile == 'S';
     };
     const auto gemType = [](QChar tile) {
         if (tile == '$') return QStringLiteral("gold");
@@ -777,18 +779,6 @@ void GameEngine::updateCrystals()
     const auto clearFallingDistance = [this, &cellKey](int row, int col) {
         m_fallingCrystalCells.remove(cellKey(row, col));
         m_crystalFallDistance.remove(cellKey(row, col));
-    };
-    const auto movePitPrizeOrigin = [this, &cellKey](int fromRow, int fromCol,
-                                                     int toRow, int toCol, QChar gem) {
-        if (gem != '*')
-            return;
-        const int fromKey = cellKey(fromRow, fromCol);
-        auto pitCell = m_pitPrizeDugCellByPosition.find(fromKey);
-        if (pitCell == m_pitPrizeDugCellByPosition.end())
-            return;
-        const int dugCellKey = pitCell.value();
-        m_pitPrizeDugCellByPosition.erase(pitCell);
-        m_pitPrizeDugCellByPosition.insert(cellKey(toRow, toCol), dugCellKey);
     };
     // Dug tiles are traversable. The player's cell remains an obstacle to object
     // movement; lethal contact is checked only for a falling Crystal with a gap.
@@ -840,7 +830,6 @@ void GameEngine::updateCrystals()
                     const int destinationRow = sourceRow + 1;
                     const QChar shiftedGem = tileAt(sourceRow, col);
                     moveFallingState(sourceRow, col, destinationRow, col, shiftedGem);
-                    movePitPrizeOrigin(sourceRow, col, destinationRow, col, shiftedGem);
                     setTileAt(destinationRow, col, shiftedGem);
                     setTileAt(sourceRow, col, '.');
                     m_tilesModel.updateTile(destinationRow, col, gemType(shiftedGem));
@@ -862,7 +851,6 @@ void GameEngine::updateCrystals()
                 setTileAt(row, col, '.');
                 setTileAt(row + 1, col, fallingGem);
                 moveFallingState(row, col, row + 1, col, fallingGem);
-                movePitPrizeOrigin(row, col, row + 1, col, fallingGem);
                 m_tilesModel.updateTile(row, col, "empty");
                 m_tilesModel.updateTile(row + 1, col, gemType(fallingGem));
                 physicsLog(QStringLiteral("fall %1 (%2,%3)->(%4,%5) distance=%6 wasFalling=%7")
@@ -941,8 +929,6 @@ void GameEngine::updateCrystals()
             physicsLog(QStringLiteral("tumble pair (%1,%2)=%3 and (%4,%5)=%6 dir=%7; preserve upper=%8 lower=%9")
                        .arg(row).arg(col).arg(upperGem).arg(row + 1).arg(col).arg(tumblingGem)
                        .arg(tumbleDirection).arg(upperDistBefore).arg(lowerDistBefore));
-            movePitPrizeOrigin(row + 1, col, row + 1, col + tumbleDirection, tumblingGem);
-            movePitPrizeOrigin(row, col, row + 1, col, upperGem);
             clearFallingDistance(row, col);
             clearFallingDistance(row + 1, col);
             // Верхний объект при опрокидывании опускается на одну клетку вниз,
@@ -971,7 +957,6 @@ void GameEngine::updateCrystals()
                 const int destinationRow = sourceRow + 1;
                 const QChar shiftedGem = tileAt(sourceRow, col);
                 moveFallingState(sourceRow, col, destinationRow, col, shiftedGem);
-                movePitPrizeOrigin(sourceRow, col, destinationRow, col, shiftedGem);
                 setTileAt(destinationRow, col, shiftedGem);
                 setTileAt(sourceRow, col, '.');
                 m_tilesModel.updateTile(destinationRow, col, gemType(shiftedGem));

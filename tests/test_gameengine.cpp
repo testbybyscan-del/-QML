@@ -1123,6 +1123,27 @@ private slots:
         QCOMPARE(tileTypeAt(game, 8, 4), QStringLiteral("brick"));
     }
 
+    void bonusPrizeStaysInPitAndDoesNotMove()
+    {
+        // Дополнительный Приз '*' остаётся в яме до захвата: он не падает
+        // в пустоту и не опрокидывается, в отличие от Кристалла/обычного Приза.
+        QStringList rows = emptyLevel();
+        setCell(rows, 2, 4, QLatin1Char('*'));
+        setCell(rows, 3, 3, QLatin1Char('*'));
+        setCell(rows, 4, 3, QLatin1Char('*'));
+
+        GameEngine game;
+        initialize(game, rows);
+        for (int tick = 0; tick < 10; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 2, 4), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 3, 3), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 4, 3), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 5, 4), QStringLiteral("empty"));
+        QCOMPARE(tileTypeAt(game, 5, 3), QStringLiteral("empty"));
+    }
+
     void crystalFallingIntoDugBrickBecomesBonusPrize()
     {
         QStringList rows = emptyLevel();
