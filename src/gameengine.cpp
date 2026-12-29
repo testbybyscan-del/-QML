@@ -7,17 +7,46 @@
 #include <QDir>
 #include <QStandardPaths>
 #include <QDataStream>
+#include <QDateTime>
+#include <QFileInfo>
 
 namespace {
 // Минимальная суммарная высота непрерывного ступенчатого падения, после
 // которой Кристалл на постоянной кирпичной опоре становится бонусным Призом.
 constexpr int kLongCrystalFallRows = 6;
+
+QString physicsLogPath()
+{
+    const QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (dir.isEmpty())
+        return {};
+    return QDir(dir).filePath(QStringLiteral("boulderdash-physics.log"));
+}
+
+// Журнал физических событий: пишется в файл AppDataLocation и в stderr,
+// чтобы разбирать редкие сбои физики по реальному воспроизведению.
+void physicsLog(const QString &message)
+{
+    const QString line = QDateTime::currentDateTime().toString(QStringLiteral("hh:mm:ss.zzz"))
+            + QLatin1Char(' ') + message;
+    qInfo().noquote() << QStringLiteral("[physics]") << line;
+    const QString path = physicsLogPath();
+    if (path.isEmpty())
+        return;
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile file(path);
+    if (file.open(QIODevice::Append | QIODevice::Text)) {
+        file.write(line.toUtf8());
+        file.write("\n");
+    }
+}
 }
 
 GameEngine::GameEngine(QObject *parent) : QObject(parent)
 {
     QSettings settings;
     m_highScore = qMax(0, settings.value(QStringLiteral("highScore"), 0).toInt());
+    physicsLog(QStringLiteral("engine created, log=%1").arg(physicsLogPath()));
 }
 
 void GameEngine::setPaused(bool paused)
@@ -31,11 +60,13 @@ void GameEngine::setPaused(bool paused)
                 it.value()->stop();
             }
         }
+        physicsLog(QStringLiteral("pause: stopped dug timers=%1").arg(m_pausedDugRemaining.size()));
     } else {
         for (auto it = m_pausedDugRemaining.cbegin(); it != m_pausedDugRemaining.cend(); ++it) {
             if (auto *timer = m_dugTileTimers.value(it.key(), nullptr))
                 timer->start(it.value());
         }
+        physicsLog(QStringLiteral("resume: restarted dug timers=%1").arg(m_pausedDugRemaining.size()));
         m_pausedDugRemaining.clear();
     }
     emit pausedChanged();
@@ -424,6 +455,22 @@ void GameEngine::movePlayer(int dx, int dy)
         // Push exactly one crystal by one cell; the crystal above it then follows normal gravity.
         // Горизонтальное толкание само по себе не сбрасывает накопленную
         // ступенчатую высоту: она нужна для правила длинного падения.
+        const int pushSourceKey = ny * m_columns + nx;
+        const int pushDestKey = ny * m_columns + destinationX;
+        const bool pushWasFalling = m_fallingCrystalCells.contains(pushSourceKey);
+        const int pushDistance = m_crystalFallDistance.take(pushSourceKey);
+        physicsLog(QStringLiteral("player pushes crystal (%1,%2)->(%3,%4); fallingMarker=%5 distance=%6")
+                   .arg(ny).arg(nx).arg(ny).arg(destinationX)
+                   .arg(pushWasFalling).arg(pushDistance));
+        m_fallingCrystalCells.remove(pushSourceKey);
+        if (pushWasFalling)
+            m_fallingCrystalCells.insert(pushDestKey);
+        else
+            m_fallingCrystalCells.remove(pushDestKey);
+        if (pushDistance > 0)
+            m_crystalFallDistance.insert(pushDestKey, pushDistance);
+        else
+            m_crystalFallDistance.remove(pushDestKey);
         setTileAt(ny, nx, '.');
         setTileAt(ny, destinationX, 'C');
         m_tilesModel.updateTile(ny, nx, "empty");
@@ -439,6 +486,9 @@ void GameEngine::movePlayer(int dx, int dy)
         const QChar collectedTile = tileAt(ny, nx);
         const int destinationCellKey = ny * m_columns + nx;
         if (collectedTile == '$' || collectedTile == '*') {
+            physicsLog(QStringLiteral("player collects %1 at (%2,%3)")
+                       .arg(collectedTile == '$' ? QStringLiteral("prize") : QStringLiteral("bonusPrize"))
+                       .arg(ny).arg(nx));
             int dugCellKey = -1;
             if (collectedTile == '*') {
                 auto pitCell = m_pitPrizeDugCellByPosition.find(destinationCellKey);
@@ -596,20 +646,26 @@ void GameEngine::startDugTileTimer(int row, int col, int intervalMs)
     m_dugTileTimers.insert(tileKey, timer);
     connect(timer, &QTimer::timeout, this, [this, row, col, tileKey, timer]() {
         if (m_paused) {
+            physicsLog(QStringLiteral("dug timer fired while paused (%1,%2) key=%3, deferred 1ms")
+                       .arg(row).arg(col).arg(tileKey));
             m_pausedDugRemaining.insert(tileKey, 1);
             return;
         }
         m_dugTileTimers.remove(tileKey);
         if (m_gameOver) {
+            physicsLog(QStringLiteral("dug timer dropped: game over (%1,%2)").arg(row).arg(col));
             timer->deleteLater();
             return;
         }
         if (hasActiveNotice()) {
+            physicsLog(QStringLiteral("dug timer deferred 100ms: active notice (%1,%2) tile=%3")
+                       .arg(row).arg(col).arg(tileAt(row, col)));
             m_dugTileTimers.insert(tileKey, timer);
             timer->start(100);
             return;
         }
         if (tileAt(row, col) == '.') {
+            physicsLog(QStringLiteral("dug timer fired (%1,%2): empty -> brick").arg(row).arg(col));
             setTileAt(row, col, '#');
             m_tilesModel.updateTile(row, col, "brick");
             if (m_playerX == col && m_playerY == row)
@@ -617,16 +673,28 @@ void GameEngine::startDugTileTimer(int row, int col, int intervalMs)
         } else if (tileAt(row, col) == 'C') {
             // Оставшийся в яме Кристалл становится Призом. Захват Приза
             // запустит новый полный таймер восстановления Кирпича.
+            physicsLog(QStringLiteral("dug timer fired (%1,%2): crystal -> bonusPrize")
+                       .arg(row).arg(col));
             setTileAt(row, col, '*');
             m_pitPrizeDugCellByPosition.insert(tileKey, tileKey);
             m_fallingCrystalCells.remove(tileKey);
             m_crystalFallDistance.remove(tileKey);
             m_tilesModel.updateTile(row, col, "bonusPrize");
+        } else {
+            physicsLog(QStringLiteral("dug timer fired (%1,%2): tile=%3, no action")
+                       .arg(row).arg(col).arg(tileAt(row, col)));
         }
         timer->deleteLater();
     });
-    if (m_paused) m_pausedDugRemaining.insert(tileKey, intervalMs);
-    else timer->start(intervalMs);
+    if (m_paused) {
+        physicsLog(QStringLiteral("dug timer created paused (%1,%2) key=%3 interval=%4")
+                   .arg(row).arg(col).arg(tileKey).arg(intervalMs));
+        m_pausedDugRemaining.insert(tileKey, intervalMs);
+    } else {
+        physicsLog(QStringLiteral("dug timer started (%1,%2) key=%3 interval=%4")
+                   .arg(row).arg(col).arg(tileKey).arg(intervalMs));
+        timer->start(intervalMs);
+    }
 }
 
 void GameEngine::dig()
@@ -643,6 +711,8 @@ void GameEngine::dig()
             && bx > 0 && bx < m_columns - 1;
     if (insidePerimeter && tileAt(by, bx) == '#') {
         // Dug cells become empty in the simulation grid, so crystals can fall or tumble into them.
+        physicsLog(QStringLiteral("dig brick (%1,%2) by player (%3,%4)")
+                   .arg(by).arg(bx).arg(m_playerY).arg(m_playerX));
         setTileAt(by, bx, '.');
         m_tilesModel.updateTile(by, bx, "dug");
 
@@ -682,16 +752,20 @@ void GameEngine::updateCrystals()
         const int fromKey = cellKey(fromRow, fromCol);
         const int toKey = cellKey(toRow, toCol);
         const bool wasFalling = m_fallingCrystalCells.contains(fromKey);
+        // Снимаем состояние падения со старой клетки целиком, чтобы в ней
+        // не оставалось устаревшей высоты для следующих объектов.
+        const int fromDistance = m_crystalFallDistance.take(fromKey);
         m_fallingCrystalCells.remove(fromKey);
         if (gem == 'C') {
             m_fallingCrystalCells.insert(toKey);
             if (wasFalling)
-                m_crystalFallDistance.insert(toKey, m_crystalFallDistance.value(fromKey) + 1);
+                m_crystalFallDistance.insert(toKey, fromDistance + 1);
             else
                 // Первый шаг падения уже считается одной клеткой пройденного
                 // пути; иначе суммарная высота занижается на единицу.
                 m_crystalFallDistance.insert(toKey, 1);
         } else {
+            m_fallingCrystalCells.remove(toKey);
             m_crystalFallDistance.remove(toKey);
         }
     };
@@ -732,11 +806,14 @@ void GameEngine::updateCrystals()
 
             if (wasFalling && col == m_playerX && m_playerY == row + 1) {
                 if (!playerMovedSinceLastUpdate) {
+                    physicsLog(QStringLiteral("crystal fall kills player: crystal (%1,%2) above player (%3,%4)")
+                               .arg(row).arg(col).arg(m_playerY).arg(m_playerX));
                     loseLife();
                     return;
                 }
                 // Персонаж только что переместился; пока он остаётся внизу,
                 // Кристалл сохраняет состояние падения до следующего шага.
+                physicsLog(QStringLiteral("crystal (%1,%2) held above player who just moved").arg(row).arg(col));
                 return;
             }
 
@@ -747,9 +824,13 @@ void GameEngine::updateCrystals()
             if (chainTop < row && isEmpty(row + 1, col)) {
                 if (!playerMovedSinceLastUpdate && fallingGem == 'C' && col == m_playerX
                         && m_playerY - row >= 2) {
+                    physicsLog(QStringLiteral("falling chain kills player: column=%1 rows %2-%3 above player (%4,%5)")
+                               .arg(col).arg(chainTop).arg(row).arg(m_playerY).arg(m_playerX));
                     loseLife();
                     return;
                 }
+                physicsLog(QStringLiteral("chain fall column=%1 rows %2-%3 -> %4-%5")
+                           .arg(col).arg(chainTop).arg(row).arg(chainTop + 1).arg(row + 1));
                 for (int sourceRow = row; sourceRow >= chainTop; --sourceRow) {
                     const int destinationRow = sourceRow + 1;
                     const QChar shiftedGem = tileAt(sourceRow, col);
@@ -768,6 +849,8 @@ void GameEngine::updateCrystals()
             if (isEmpty(row + 1, col)) {
                 if (!playerMovedSinceLastUpdate && fallingGem == 'C' && col == m_playerX
                         && m_playerY - row >= 2) {
+                    physicsLog(QStringLiteral("falling crystal kills player: crystal (%1,%2) player (%3,%4)")
+                               .arg(row).arg(col).arg(m_playerY).arg(m_playerX));
                     loseLife();
                     return;
                 }
@@ -777,6 +860,10 @@ void GameEngine::updateCrystals()
                 movePitPrizeOrigin(row, col, row + 1, col, fallingGem);
                 m_tilesModel.updateTile(row, col, "empty");
                 m_tilesModel.updateTile(row + 1, col, gemType(fallingGem));
+                physicsLog(QStringLiteral("fall %1 (%2,%3)->(%4,%5) distance=%6 wasFalling=%7")
+                           .arg(gemType(fallingGem)).arg(row).arg(col).arg(row + 1).arg(col)
+                           .arg(m_crystalFallDistance.value(cellKey(row + 1, col), 0))
+                           .arg(wasFalling));
 
                 // После прямого падения проверяем условие длинного падения
                 // на новой позиции кристалла.
@@ -785,6 +872,8 @@ void GameEngine::updateCrystals()
                     const int newKey = cellKey(row + 1, col);
                     const int totalFall = m_crystalFallDistance.value(newKey);
                     if (totalFall >= kLongCrystalFallRows) {
+                        physicsLog(QStringLiteral("long fall inline: crystal (%1,%2)->bonusPrize distance=%3")
+                                   .arg(row + 1).arg(col).arg(totalFall));
                         setTileAt(row + 1, col, '*');
                         clearFallingDistance(row + 1, col);
                         m_crystalFallDistance.remove(newKey);
@@ -799,7 +888,12 @@ void GameEngine::updateCrystals()
             // вертикального смещения, а не только по прямой дистанции.
             if (fallingGem == 'C' && tileAt(row + 1, col) == QLatin1Char('#')) {
                 const int totalFall = m_crystalFallDistance.value(sourceKey);
+                if (wasFalling || totalFall > 0)
+                    physicsLog(QStringLiteral("crystal rests on brick (%1,%2) distance=%3")
+                               .arg(row).arg(col).arg(totalFall));
                 if (totalFall >= kLongCrystalFallRows) {
+                    physicsLog(QStringLiteral("long fall support: crystal (%1,%2)->bonusPrize distance=%3")
+                               .arg(row).arg(col).arg(totalFall));
                     setTileAt(row, col, '*');
                     clearFallingDistance(row, col);
                     m_crystalFallDistance.remove(sourceKey);
@@ -810,6 +904,10 @@ void GameEngine::updateCrystals()
 
             if (!isGem(row + 1, col))
             {
+                const int clearedDistance = m_crystalFallDistance.value(sourceKey);
+                if (wasFalling || clearedDistance > 0)
+                    physicsLog(QStringLiteral("falling state cleared at (%1,%2) on tile=%3 distance=%4")
+                               .arg(row).arg(col).arg(tileAt(row + 1, col)).arg(clearedDistance));
                 clearFallingDistance(row, col);
                 continue;
             }
@@ -831,14 +929,32 @@ void GameEngine::updateCrystals()
 
             const QChar upperGem = tileAt(row, col);
             const QChar tumblingGem = tileAt(row + 1, col);
+            const int upperKeyBefore = cellKey(row, col);
+            const int lowerKeyBefore = cellKey(row + 1, col);
+            const int upperDistBefore = m_crystalFallDistance.value(upperKeyBefore, 0);
+            const int lowerDistBefore = m_crystalFallDistance.value(lowerKeyBefore, 0);
+            physicsLog(QStringLiteral("tumble pair (%1,%2)=%3 and (%4,%5)=%6 dir=%7; preserve upper=%8 lower=%9")
+                       .arg(row).arg(col).arg(upperGem).arg(row + 1).arg(col).arg(tumblingGem)
+                       .arg(tumbleDirection).arg(upperDistBefore).arg(lowerDistBefore));
             movePitPrizeOrigin(row + 1, col, row + 1, col + tumbleDirection, tumblingGem);
             movePitPrizeOrigin(row, col, row + 1, col, upperGem);
             clearFallingDistance(row, col);
             clearFallingDistance(row + 1, col);
-            if (upperGem == 'C')
-                m_fallingCrystalCells.insert(cellKey(row + 1, col));
-            if (tumblingGem == 'C')
-                m_fallingCrystalCells.insert(cellKey(row + 1, col + tumbleDirection));
+            // Верхний объект при опрокидывании опускается на одну клетку вниз,
+            // поэтому накопленная высота падения сохраняется и растёт на 1.
+            // Нижний объект перекатывается вбок: его высота не растёт, но и
+            // не сбрасывается, иначе длинное падение «иногда не работает».
+            if (upperGem == 'C') {
+                const int newUpperKey = cellKey(row + 1, col);
+                m_fallingCrystalCells.insert(newUpperKey);
+                m_crystalFallDistance.insert(newUpperKey, upperDistBefore + 1);
+            }
+            if (tumblingGem == 'C') {
+                const int newLowerKey = cellKey(row + 1, col + tumbleDirection);
+                m_fallingCrystalCells.insert(newLowerKey);
+                if (lowerDistBefore > 0)
+                    m_crystalFallDistance.insert(newLowerKey, lowerDistBefore);
+            }
             setTileAt(row, col, '.');
             setTileAt(row + 1, col + tumbleDirection, tumblingGem);
             setTileAt(row + 1, col, upperGem);
@@ -866,6 +982,8 @@ void GameEngine::loseLife()
     if (m_gameOver)
         return;
 
+    physicsLog(QStringLiteral("loseLife: player (%1,%2) lives=%3")
+               .arg(m_playerY).arg(m_playerX).arg(m_lives));
     --m_lives;
     m_gameOver = true;
     m_playerState = "idle";

@@ -1056,6 +1056,73 @@ private slots:
         QCOMPARE(game.prizesLeft(), 0);
     }
 
+    void crystalLongFallWithTumbleKeepsDistanceAndBecomesBonusPrize()
+    {
+        // Кристалл падает семь клеток на Приз, лежащий на кирпиче, затем
+        // опрокидывается через него ещё на одну клетку вниз и остаётся на
+        // кирпиче. Суммарная высота 8 >= 6, поэтому он обязан стать бонусным Призом.
+        QStringList rows;
+        for (int row = 0; row < 13; ++row)
+            rows.append(QString(20, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][19] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[12][col] = QLatin1Char('#');
+        }
+        setCell(rows, 10, 3, QLatin1Char('#'));
+        setCell(rows, 10, 4, QLatin1Char('#'));
+        setCell(rows, 1, 3, QLatin1Char('C'));
+        setCell(rows, 9, 3, QLatin1Char('$'));
+        setCell(rows, 11, 1, QLatin1Char('P'));
+        setCell(rows, 11, 18, QLatin1Char('X'));
+
+        GameEngine game;
+        initialize(game, rows);
+        for (int tick = 0; tick < 30; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 9, 3), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 10, 3), QStringLiteral("brick"));
+    }
+
+    void pushedCrystalKeepsLongFallDistanceAndBecomesBonusPrize()
+    {
+        // Кристалл падает пять клеток до кирпича, затем персонаж толкает его
+        // в сторону, и он падает ещё одну клетку на кирпич (итого 6).
+        QStringList rows;
+        for (int row = 0; row < 12; ++row)
+            rows.append(QString(12, QLatin1Char('.')));
+        for (int row = 0; row < rows.size(); ++row) {
+            rows[row][0] = QLatin1Char('#');
+            rows[row][11] = QLatin1Char('#');
+        }
+        for (int col = 0; col < rows.first().size(); ++col) {
+            rows[0][col] = QLatin1Char('#');
+            rows[11][col] = QLatin1Char('#');
+        }
+        setCell(rows, 7, 3, QLatin1Char('#'));
+        setCell(rows, 8, 4, QLatin1Char('#'));
+        setCell(rows, 1, 3, QLatin1Char('C'));
+        setCell(rows, 6, 2, QLatin1Char('P'));
+        setCell(rows, 10, 10, QLatin1Char('X'));
+
+        GameEngine game;
+        initialize(game, rows);
+        for (int tick = 0; tick < 5; ++tick)
+            game.updateCrystals();
+        QCOMPARE(tileTypeAt(game, 6, 3), QStringLiteral("crystal"));
+
+        game.movePlayer(1, 0);
+        for (int tick = 0; tick < 4; ++tick)
+            game.updateCrystals();
+
+        QCOMPARE(tileTypeAt(game, 7, 4), QStringLiteral("bonusPrize"));
+        QCOMPARE(tileTypeAt(game, 8, 4), QStringLiteral("brick"));
+    }
+
     void crystalFallingIntoDugBrickBecomesBonusPrize()
     {
         QStringList rows = emptyLevel();
