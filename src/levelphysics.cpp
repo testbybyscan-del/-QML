@@ -149,7 +149,10 @@ private:
 
     bool isEmptyForGem(int row, int col) const
     {
-        return tileAt(row, col) == QLatin1Char('.')
+        const QChar tile = tileAt(row, col);
+        // Портальные безопасные клетки x/X не мешают падению Кристаллов.
+        return (tile == QLatin1Char('.') || tile == QLatin1Char('x')
+                || tile == QLatin1Char('X'))
                 && !(row == m_playerY && col == m_playerX);
     }
 

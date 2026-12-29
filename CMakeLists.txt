@@ -62,6 +62,14 @@ if(BUILD_TESTING)
     add_executable(test_gamesettings tests/test_gamesettings.cpp src/gamesettings.cpp src/gamesettings.h)
     target_link_libraries(test_gamesettings PRIVATE Qt5::Core Qt5::Test)
     add_test(NAME gamesettings COMMAND test_gamesettings)
+    add_executable(test_crystal_rules
+        tests/test_crystal_rules.cpp
+        src/gameengine.cpp
+        src/landscapegenerator.cpp
+        src/levelphysics.cpp
+    )
+    target_link_libraries(test_crystal_rules PRIVATE Qt5::Core Qt5::Qml Qt5::Test)
+    add_test(NAME crystal_rules COMMAND test_crystal_rules)
     add_test(NAME gameengine COMMAND test_gameengine)
     add_executable(test_tilelibrary
         tests/test_tilelibrary.cpp

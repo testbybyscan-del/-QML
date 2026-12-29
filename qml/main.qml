@@ -19,6 +19,8 @@ Window {
     property alias tileTheme: settings.tileTheme
     property bool sessionStarted: false
     property string overlay: "menu"
+    // Выбор кнопки в диалоге окончания игры: 0 — перезапуск, 1 — выход.
+    property int gameOverSelection: 0
     property string settingsReturn: "menu"
     property string saveMessage: ""
     Timer {
@@ -140,6 +142,21 @@ Window {
         focus: true
         Keys.onPressed: (event) => {
             if (root.overlay !== "") { event.accepted = true; return }
+            if (gameEngine.gameOver) {
+                // Диалог окончания игры: стрелки вверх/вниз выбирают
+                // кнопку, Пробел подтверждает.
+                if (event.key === Qt.Key_Up || event.key === Qt.Key_Down) {
+                    root.gameOverSelection = root.gameOverSelection === 0 ? 1 : 0
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Space) {
+                    if (root.gameOverSelection === 0)
+                        gameEngine.restartGame()
+                    else
+                        Qt.quit()
+                    event.accepted = true
+                }
+                return
+            }
             switch (event.key) {
             case Qt.Key_Left:
             case Qt.Key_A:
@@ -336,6 +353,7 @@ Window {
             visible: gameEngine.gameOver
             color: "#b3000000"
             z: 100
+            onVisibleChanged: if (visible) root.gameOverSelection = 0
 
             Rectangle {
                 anchors.centerIn: parent
@@ -382,7 +400,10 @@ Window {
                         width: parent.width
                         height: 46
                         radius: 8
-                        color: restartMouse.containsMouse ? "#2563eb" : "#1d4ed8"
+                        color: restartMouse.containsMouse || root.gameOverSelection === 0
+                               ? "#2563eb" : "#1d4ed8"
+                        border.color: root.gameOverSelection === 0 ? "#fde68a" : "transparent"
+                        border.width: root.gameOverSelection === 0 ? 2 : 0
 
                         Text {
                             anchors.centerIn: parent
@@ -406,7 +427,10 @@ Window {
                         width: parent.width
                         height: 42
                         radius: 8
-                        color: finishMouse.containsMouse ? "#475569" : "#334155"
+                        color: finishMouse.containsMouse || root.gameOverSelection === 1
+                               ? "#475569" : "#334155"
+                        border.color: root.gameOverSelection === 1 ? "#fde68a" : "transparent"
+                        border.width: root.gameOverSelection === 1 ? 2 : 0
 
                         Text {
                             anchors.centerIn: parent

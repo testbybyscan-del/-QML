@@ -381,6 +381,7 @@ private slots:
         initialize(game, QStringList(rows.begin(), rows.end()));
         const auto initialCrystals = tileCells(game, "crystal");
         const auto initialGold = tileCells(game, "gold");
+        const auto initialBonus = tileCells(game, "bonusPrize");
         game.updateCrystals();
         QCOMPARE(tileCells(game, "crystal"), initialCrystals);
         QCOMPARE(tileCells(game, "gold"), initialGold);
@@ -450,7 +451,10 @@ private slots:
         QCOMPARE(tileTypeAt(game, base.y() - 2, base.x()), QString("empty"));
         QCOMPARE(tileTypeAt(game, base.y() - 1, base.x()), QString("crystal"));
         QCOMPARE(tileTypeAt(game, base.y(), base.x()), QString("crystal"));
-        QCOMPARE(tileCells(game, "crystal").size(), initialCrystals.size());
+        // Кристаллы не исчезают: только правило длинного падения переводит
+        // Кристалл в бонусный Приз, поэтому сохраняется сумма двух типов.
+        QCOMPARE(tileCells(game, "crystal").size() + tileCells(game, "bonusPrize").size(),
+                 initialCrystals.size() + initialBonus.size());
         QCOMPARE(tileCells(game, "gold"), goldBeforePush);
         QCOMPARE(game.prizesLeft(), prizesBeforePush);
         QCOMPARE(game.score(), scoreBeforePush);

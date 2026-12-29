@@ -689,8 +689,12 @@ void GameEngine::updateCrystals()
     };
     // Dug tiles are traversable. The player's cell remains an obstacle to object
     // movement; lethal contact is checked only for a falling Crystal with a gap.
+    // Портальные безопасные клетки x/X не создают помех гравитации Кристаллов:
+    // Кристалл проходит через них как через пустую клетку и садится на пол.
     const auto isEmpty = [this](int row, int col) {
-        return tileAt(row, col) == '.' && !(row == m_playerY && col == m_playerX);
+        const QChar tile = tileAt(row, col);
+        return (tile == '.' || tile == 'x' || tile == 'X')
+                && !(row == m_playerY && col == m_playerX);
     };
 
     for (int row = m_rows - 2; row >= 1; --row) {
