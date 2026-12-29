@@ -935,9 +935,10 @@ private slots:
 
         GameEngine game;
         initialize(game, rows);
+        game.movePlayer(1, 0); // из старта (row 11, col 3) в колонку 4
         for (int step = 0; step < 10; ++step)
-            game.movePlayer(0, -1); // из старта на row 1, column 3
-        for (int step = 0; step < 4; ++step)
+            game.movePlayer(0, -1); // колонка 4 свободна от row 11 до row 1
+        for (int step = 0; step < 3; ++step)
             game.movePlayer(1, 0); // подходим к кирпичу row 2, column 8
 
         QCOMPARE(game.playerY(), 1);
@@ -969,9 +970,10 @@ private slots:
 
         GameEngine game;
         initialize(game, rows);
+        game.movePlayer(1, 0); // из старта в колонку 4: она свободна вверх
         for (int step = 0; step < 10; ++step)
             game.movePlayer(0, -1);
-        for (int step = 0; step < 4; ++step)
+        for (int step = 0; step < 3; ++step)
             game.movePlayer(1, 0);
         game.dig();
         game.movePlayer(0, 1);

@@ -89,11 +89,11 @@ sudo apt install build-essential cmake ninja-build qtbase5-dev qtdeclarative5-de
 Все команды ниже можно запускать многократно: они не создают дубликатов, не перезаписывают чужие настройки и доводят систему до одного и того же состояния.
 
 ```bash
-# 1. Каталог для репозиториев (создаётся один раз; требует прав root)
-sudo mkdir -p /DEV && sudo chown "$USER":"$USER" /DEV
+# 1. Каталог для репозиториев (создаётся один раз, права пользователя достаточно)
+mkdir -p ~/DEV
 
 # 2. Клонирование репозитория (пропускается, если уже склонирован)
-[ -d /DEV/QML/.git ] || git clone https://github.com/testbybyscan-del/-QML /DEV/QML
+[ -d ~/DEV/QML/.git ] || git clone https://github.com/testbybyscan-del/-QML ~/DEV/QML
 
 # 3. Зависимости сборки и рантайм-модули QML (apt пропускает уже установленное)
 sudo apt update
@@ -102,10 +102,10 @@ sudo apt install -y build-essential cmake ninja-build qtbase5-dev qtdeclarative5
     qml-module-qtqml-models2 qml-module-qtmultimedia
 
 # 4. Алиас bldr в ~/.bashrc (добавляется ровно один раз)
-grep -q 'alias bldr=' ~/.bashrc || printf '\n# Boulder Dash\nalias bldr="cd /DEV/QML && ./build_and_run.sh"\n' >> ~/.bashrc
+grep -q 'alias bldr=' ~/.bashrc || printf '\n# Boulder Dash\nalias bldr="cd ~/DEV/QML && ./build_and_run.sh"\n' >> ~/.bashrc
 
 # 5. Сборка и запуск (cmake/ninja пересобирают только изменившееся)
-cd /DEV/QML && ./build_and_run.sh
+cd ~/DEV/QML && ./build_and_run.sh
 ```
 
 Примечания по идемпотентности:
@@ -113,7 +113,7 @@ cd /DEV/QML && ./build_and_run.sh
 - Алиас добавляйте в `~/.bashrc` пользователя, а не в профильный каталог OpenCode (`$HOME/OpenCodeHome`): в обычном терминале bash читает именно `~/.bashrc`.
 - После правки `~/.bashrc` в уже открытом терминале выполните `source ~/.bashrc` или откройте новый терминал.
 - `build_and_run.sh` конфигурирует и собирает проект в `build-qt5`; повторный запуск безопасен, игра пересобирается только при изменении исходников.
-- Повторное клонирование в существующий каталог не выполняется благодаря проверке `[ -d /DEV/QML/.git ]`; чтобы обновить репозиторий, используйте `git -C /DEV/QML pull`.
+- Повторное клонирование в существующий каталог не выполняется благодаря проверке `[ -d ~/DEV/QML/.git ]`; чтобы обновить репозиторий, используйте `git -C ~/DEV/QML pull`.
 
 ### Расширения VS Code
 
@@ -139,7 +139,7 @@ cmake --build build-qt5 --parallel 2
 ./build-qt5/boulderdash
 ```
 
-Или выполните `./build_and_run.sh`. После идемпотентной установки (см. раздел выше) из любого каталога можно запустить игру командой `bldr` — она собирается из `~/.bashrc` и ведёт в `/DEV/QML`. Подробности установки зависимостей находятся в [`README_RUN.md`](README_RUN.md).
+Или выполните `./build_and_run.sh`. После идемпотентной установки (см. раздел выше) из любого каталога можно запустить игру командой `bldr` — она собирается из `~/.bashrc` и ведёт в `~/DEV/QML`. Подробности установки зависимостей находятся в [`README_RUN.md`](README_RUN.md).
 
 Тесты игровой логики и QML-компонентов собираются вместе с проектом (`BUILD_TESTING=ON` по умолчанию) и запускаются через CTest:
 
@@ -170,7 +170,7 @@ ctest --test-dir build-qt5 --output-on-failure
 На H2 зависимости распакованы в `/home/majorov/.local/share/qml-build-deps/root`. Для существующего каталога сборки:
 
 ```bash
-cd /home/majorov/DEV/QML
+cd ~/DEV/QML
 source build-qt5/env.sh
 cmake --build build-qt5 --parallel 2
 ctest --test-dir build-qt5 --output-on-failure
