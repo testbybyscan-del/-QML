@@ -251,6 +251,7 @@ void GameEngine::loadLevel()
         m_playerX = snapshot.playerX;
         m_playerY = snapshot.playerY;
         m_pitPrizeDugCellByPosition = snapshot.pitPrizeDugCellByPosition;
+        restoreDugTimers(snapshot.dugTimerRemaining);
     } else {
         m_pitPrizeDugCellByPosition.clear();
     }
@@ -542,6 +543,7 @@ void GameEngine::saveCurrentLevel()
     snapshot.playerX = m_playerX;
     snapshot.playerY = m_playerY;
     snapshot.pitPrizeDugCellByPosition = m_pitPrizeDugCellByPosition;
+    snapshot.dugTimerRemaining = remainingDugTimers();
     snapshot.valid = true;
 }
 
@@ -557,7 +559,29 @@ void GameEngine::switchToLevel(int targetLevel)
     loadLevel();
 }
 
-void GameEngine::startDugTileTimer(int row, int col)
+QHash<int, int> GameEngine::remainingDugTimers() const
+{
+    QHash<int, int> result;
+    for (auto it = m_dugTileTimers.cbegin(); it != m_dugTileTimers.cend(); ++it) {
+        QTimer *timer = it.value();
+        const int remaining = timer && timer->isActive()
+                ? timer->remainingTime()
+                : m_pausedDugRemaining.value(it.key(), 0);
+        if (remaining > 0)
+            result.insert(it.key(), remaining);
+    }
+    return result;
+}
+
+void GameEngine::restoreDugTimers(const QHash<int, int> &remaining)
+{
+    for (auto it = remaining.cbegin(); it != remaining.cend(); ++it) {
+        const int key = it.key();
+        startDugTileTimer(key / m_columns, key % m_columns, it.value());
+    }
+}
+
+void GameEngine::startDugTileTimer(int row, int col, int intervalMs)
 {
     const int tileKey = row * m_columns + col;
     auto existingTimer = m_dugTileTimers.find(tileKey);
@@ -601,8 +625,8 @@ void GameEngine::startDugTileTimer(int row, int col)
         }
         timer->deleteLater();
     });
-    if (m_paused) m_pausedDugRemaining.insert(tileKey, 15000);
-    else timer->start(15000);
+    if (m_paused) m_pausedDugRemaining.insert(tileKey, intervalMs);
+    else timer->start(intervalMs);
 }
 
 void GameEngine::dig()
@@ -926,6 +950,14 @@ SavedGameState GameEngine::captureState() const
             state.dugCells.append(QStringLiteral("%1,%2").arg(row).arg(col));
         }
     }
+    for (auto it = m_dugTileTimers.cbegin(); it != m_dugTileTimers.cend(); ++it) {
+        const QTimer *timer = it.value();
+        const int remaining = timer && timer->isActive()
+                ? timer->remainingTime()
+                : m_pausedDugRemaining.value(it.key(), 0);
+        if (remaining > 0)
+            state.dugTimerEntries.append(QStringLiteral("%1,%2").arg(it.key()).arg(remaining));
+    }
     return state;
 }
 
@@ -974,6 +1006,17 @@ void GameEngine::restoreState(const SavedGameState &state)
         restored.grid = state.currentGrid;
         restored.playerX = state.playerX;
         restored.playerY = state.playerY;
+        for (const QString &entry : state.dugTimerEntries) {
+            const QStringList parts = entry.split(QLatin1Char(','));
+            if (parts.size() != 2)
+                continue;
+            bool okKey = false;
+            bool okMs = false;
+            const int key = parts.first().toInt(&okKey);
+            const int ms = parts.last().toInt(&okMs);
+            if (okKey && okMs && ms > 0)
+                restored.dugTimerRemaining.insert(key, ms);
+        }
         restored.valid = true;
         m_levelSnapshots.resize(m_levels.size());
         m_levelSnapshots[m_currentLevel - 1] = restored;
@@ -1031,6 +1074,7 @@ bool GameEngine::saveGame(const QString &fileName)
     out << state.levelDifficulties;
     out << state.hasKey;
     out << state.dugCells;
+    out << state.dugTimerEntries;
 
     file.close();
 
@@ -1061,6 +1105,7 @@ bool GameEngine::loadGame(const QString &fileName)
     in >> state.levelDifficulties;
     in >> state.hasKey;
     in >> state.dugCells;
+    in >> state.dugTimerEntries;
 
     file.close();
 

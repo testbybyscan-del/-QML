@@ -112,6 +112,8 @@ struct SavedGameState {
     // Выкопанные клетки в формате "row,col": в сетке они '.',
     // а модель показывает "dug", поэтому их нужно сохранять отдельно.
     QStringList dugCells;
+    // Остатки таймеров выкопанных клеток в формате "key,мс".
+    QStringList dugTimerEntries;
 };
 
 // ---------- Игровой движок ----------
@@ -201,11 +203,16 @@ private:
         int playerX = 0;
         int playerY = 0;
         QHash<int, int> pitPrizeDugCellByPosition;
+        // Остаток таймеров восстановления выкопанных клеток (ключ клетки, мс).
+        // Позволяет продолжить таймеры после смены уровня или загрузки.
+        QHash<int, int> dugTimerRemaining;
         bool valid = false;
     };
 
     void loadLevel();
-    void startDugTileTimer(int row, int col);
+    void startDugTileTimer(int row, int col, int intervalMs = 15000);
+    QHash<int, int> remainingDugTimers() const;
+    void restoreDugTimers(const QHash<int, int> &remaining);
     void addScore(int points);
     void loseLife();
     bool hasActiveNotice() const;

@@ -67,6 +67,7 @@ if(BUILD_TESTING)
         src/gameengine.cpp
         src/landscapegenerator.cpp
         src/levelphysics.cpp
+        ${QML_RESOURCES}
     )
     target_link_libraries(test_crystal_rules PRIVATE Qt5::Core Qt5::Qml Qt5::Test)
     add_test(NAME crystal_rules COMMAND test_crystal_rules)
